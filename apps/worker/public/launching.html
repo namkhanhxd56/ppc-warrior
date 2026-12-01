@@ -57,6 +57,9 @@
   .ms-paste .msg { font-size:11.5px; color:var(--mut); margin-top:5px; line-height:1.4; }
   .ms-paste .msg b.miss { color:#e04545; }
   #asinPop { max-height:340px; min-width:400px; right:auto; }
+  input.pfId { margin-top:4px; font-size:12px; font-variant-numeric:tabular-nums; }
+  .row.fields input.pfId { height:30px; }
+  input.pfId.bad { border-color:#e04545; background:#fff5f5; }
   .ms-foot { padding:6px 8px; font-size:11.5px; color:var(--mut); border-top:1px solid #eef1f6; display:flex; gap:10px; }
   .ms-foot a { color:var(--b); cursor:pointer; text-decoration:none; }
   input:disabled { background:#eef0f5; color:#aab; cursor:not-allowed; }
@@ -714,7 +717,7 @@ if (BULK) {
 }
 
 /* ===== Cảnh báo server chạy code cũ ===== */
-const UI_VERSION = '0.53.0';
+const UI_VERSION = '0.53.1';
 /* ===== THANH TIẾN ĐỘ QUÉT RANKING (dùng chung mọi trang) =====
    Lượt quét sống ở HÀNG ĐỢI trên server, không phải ở tab nào. Trước đây chuyển sang trang
    này là mất dấu — tệ hơn, bản cũ còn làm CHẾT luôn lượt quét vì vòng lặp điều phối nằm ở
@@ -766,7 +769,8 @@ function restoreForm() {
   try {
     const data = JSON.parse(localStorage.getItem(PERSIST_KEY) || 'null');
     if (!data) return false;
-    for (const [id, v] of Object.entries(data.fields || {})) if ($(id)) $(id).value = v;
+    // ô Portfolio: ID điền tay (ngoài danh mục) chưa có option → gán thẳng .value sẽ mất, phải qua setPfValue
+    for (const [id, v] of Object.entries(data.fields || {})) if ($(id)) { if ($(id).classList.contains('pfSel')) setPfValue($(id), v); else $(id).value = v; }
     for (const [id, v] of Object.entries(data.checks || {})) if ($(id) && !$(id).disabled) $(id).checked = v;
     document.querySelectorAll('#adTypes input').forEach(c => c.checked = (data.adTypes || []).includes(c.value));
     h10Data = data.h10Data || {};
@@ -923,7 +927,7 @@ function buildAsinPop() {
   const chosen = new Set([...$('asin').selectedOptions].map((o) => o.value));
   // "Bỏ chọn hết" lên ĐẦU và ghim cứng (cùng khối sticky với ô tìm) — bỏ "Chọn hết đang hiện".
   // "📋 Dán mã": dán cả cột ASIN/SKU từ Excel/Sheet → tick một lượt (khỏi tìm từng mã).
-  pop.innerHTML = '<div class="ms-search"><input type="text" id="asinFind" placeholder="Tìm theo Acc, ASIN hoặc SKU…" autocomplete="off"><a id="asinPasteBtn" class="ms-clear" title="Dán nhiều mã ASIN hoặc SKU cùng lúc">📋 Dán mã</a><a id="asinClear" class="ms-clear">Bỏ chọn hết</a></div>'
+  pop.innerHTML = '<div class="ms-search"><input type="text" id="asinFind" placeholder="Tìm theo Acc, ASIN hoặc SKU…" autocomplete="off"><a id="asinPasteBtn" class="ms-clear" title="Dán nhiều mã ASIN hoặc SKU cùng lúc">📋 Dán mã</a><a id="asinAll" class="ms-clear" title="Chọn mọi ASIN đang hiện (theo ô tìm và ô Account)">Chọn hết</a><a id="asinClear" class="ms-clear">Bỏ chọn hết</a></div>'
     + '<div class="ms-paste" id="asinPasteBox"><textarea id="asinPasteTxt" placeholder="Dán mã ASIN hoặc SKU — mỗi dòng 1 mã, hoặc cách nhau bằng dấu phẩy / khoảng trắng"></textarea>'
     + '<div class="act"><button type="button" class="btn-sm" id="asinPasteAdd">Chọn các mã này</button><label class="chk" style="margin:0;font-size:12px"><input type="checkbox" id="asinPasteReplace"> Bỏ các ASIN đang chọn trước</label></div>'
     + '<div class="msg" id="asinPasteMsg"></div></div>'
@@ -967,6 +971,23 @@ function buildAsinPop() {
       cb.checked = [...$('asin').options].some((o) => o.value === cb.value && o.selected);
     });
     find.oninput();
+  };
+  /* Chọn hết = chọn mọi ASIN ĐANG HIỆN (đã lọc theo ô tìm + ô Account), không phải cả Danh mục.
+     ASIN chưa có SKU bỏ qua — Product Ad bắt buộc có SKU. */
+  $('asinAll').onclick = () => {
+    const vis = [...pop.querySelectorAll('.ms-opt')].filter((el) => el.style.display !== 'none').map((el) => el.querySelector('input').value);
+    const skip = [];
+    for (const a of vis) {
+      const c = catalog.find((x) => x.asin === a);
+      if (!c || !c.sku) { skip.push(a); continue; }
+      const o = [...$('asin').options].find((x) => x.value === a);
+      if (o) o.selected = true;
+    }
+    pop.querySelectorAll('.ms-opt input[type=checkbox]').forEach((cb) => {
+      cb.checked = [...$('asin').options].some((o) => o.value === cb.value && o.selected);
+    });
+    syncAll();
+    if (skip.length) $('prodMsg').insertAdjacentHTML('beforeend', ` · <b style="color:#e04545">bỏ qua ${skip.length} ASIN chưa có SKU</b> (${skip.map(esc).join(', ')})`);
   };
   $('asinClear').onclick = () => {
     pop.querySelectorAll('input[type=checkbox]').forEach((cb) => { cb.checked = false; });
@@ -1022,8 +1043,7 @@ async function loadCatalogPick() {
     if (g) {
       const pfDefault = ps.length > 1 ? '' : (ps[0].portfolioId || '');
       // vẽ lại để option của portfolio mặc định có mặt (kể cả khi đang lọc acc khác / ID cũ)
-      if (pfDefault && ![...g.options].some((o) => o.value === pfDefault)) renderPfOptions({ pfGlobal: pfDefault });
-      g.value = pfDefault;
+      setPfValue(g, pfDefault);
     }
     // List keyword theo ASIN (cột List keyword ở Danh mục) — nhiều ASIN thì lấy list của ASIN đầu tiên có gán
     const kl = (ps.find((p) => p.kwList) || {}).kwList || '';
@@ -1070,13 +1090,50 @@ function renderPfOptions(keepValues = {}) {
       const p = pfDir.find((x) => x.id === cur);
       html += p
         ? `<option value="${esc(cur)}">⚠️ khác acc (${esc(p.acc)}) · ${esc(p.name || '')} · ${esc(cur)}</option>`
-        : `<option value="${esc(cur)}">ID cũ · ${esc(cur)}</option>`;
+        : `<option value="${esc(cur)}">ID ngoài danh mục · ${esc(cur)}</option>`;
     }
     sel.innerHTML = html;
     sel.value = cur || '';
   });
+  syncPfIds();
 }
 if ($('accSel')) $('accSel').onchange = applyAccFilter;
+
+/* Ô ĐIỀN PORTFOLIO ID cạnh mọi ô chọn Portfolio: gõ/dán ID (kể cả ID chưa có trong Danh mục
+   portfolio) → ô chọn nhận ID đó. <select> vẫn là NGUỒN SỰ THẬT (lưu form, dựng payload),
+   ô ID chỉ là cách nhập thứ hai và luôn hiện ID đang chọn. */
+function setPfValue(sel, id) {
+  id = String(id ?? '').trim();
+  if (id && ![...sel.options].some((o) => o.value === id)) renderPfOptions({ [sel.id]: id });
+  sel.value = id;
+  syncPfIds();
+}
+function syncPfIds() {
+  document.querySelectorAll('select.pfSel').forEach((sel) => {
+    const inp = $(sel.id + 'Id');
+    if (inp && document.activeElement !== inp) { inp.value = sel.value; inp.classList.remove('bad'); }
+  });
+}
+function enhancePfSel() {
+  document.querySelectorAll('select.pfSel').forEach((sel) => {
+    if ($(sel.id + 'Id')) return;
+    sel.insertAdjacentHTML('afterend', `<input type="text" id="${sel.id}Id" class="pfId" data-nopersist="1" inputmode="numeric" autocomplete="off" placeholder="hoặc điền Portfolio ID" title="Gõ hoặc dán Portfolio ID (dãy số) — dùng được cả ID chưa có trong Danh mục portfolio">`);
+    const inp = $(sel.id + 'Id');
+    const apply = () => {
+      const v = inp.value.trim();
+      if (v && !/^\d{1,20}$/.test(v)) { inp.classList.add('bad'); return; }
+      inp.classList.remove('bad');
+      if (v === sel.value) return;
+      setPfValue(sel, v);
+      sel.dispatchEvent(new Event('change', { bubbles: true }));
+      persistForm();
+    };
+    inp.addEventListener('change', apply);
+    inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); apply(); } });
+    sel.addEventListener('change', () => { inp.value = sel.value; inp.classList.remove('bad'); });
+  });
+}
+enhancePfSel();
 
 (async () => {
   await Promise.all([loadPortfolioDir(), loadCatalogPick(), loadKwlOptions()]);
@@ -1091,7 +1148,9 @@ if ($('accSel')) $('accSel').onchange = applyAccFilter;
   try {
     const { saved } = await (await fetch('/api/launch/settings')).json();
     settingsCache = saved || {};
-    if (!restored) for (const f of SAVE_FIELDS) if (saved[f] !== undefined && $(f)) $(f).value = saved[f];
+    if (!restored) for (const f of SAVE_FIELDS) if (saved[f] !== undefined && $(f)) {
+      if ($(f).classList.contains('pfSel')) setPfValue($(f), saved[f]); else $(f).value = saved[f];
+    }
   } catch {}
   // Bulk: Ngày tạo luôn mặc định hôm nay (giờ máy, không phải UTC); trang thường chỉ điền khi trống
   const today = new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10);
