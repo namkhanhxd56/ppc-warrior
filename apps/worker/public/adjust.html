@@ -346,7 +346,7 @@ function makeResizable(tableId) {
   });
 }
 
-const UI_VERSION = '0.53.9';
+const UI_VERSION = '0.54.0';
 /* ===== THANH TIẾN ĐỘ QUÉT RANKING (dùng chung mọi trang) =====
    Lượt quét sống ở HÀNG ĐỢI trên server, không phải ở tab nào. Trước đây chuyển sang trang
    này là mất dấu — tệ hơn, bản cũ còn làm CHẾT luôn lượt quét vì vòng lặp điều phối nằm ở
@@ -403,13 +403,31 @@ let termByKey = new Map(), loadedGroups = 0, termGid = 0, lastAsin = null, termA
 let chgHidden = false; // ẩn/hiện bảng đen thay đổi
 let hideEdited = false; // ẩn các DÒNG đã chỉnh (có thay đổi đang chờ) để tập trung dòng chưa chỉnh
 const rowHasEdit = (k) => edits.some((e) => e.k === k);
-// Ẩn/hiện lại các dòng đã chỉnh trên bảng Targets đang hiển thị
+/* "Ẩn dòng đã chỉnh" = MỘT BỘ LỌC THẬT (03/12/2026), không chỉ giấu trên màn hình:
+   - Lúc tải (refresh): server bỏ hẳn các dòng đang có thay đổi chờ (filters.hidePending + pendingKeys)
+     → số dòng khớp, tổng Spend/Sales/Orders, "Chọn hết" đều không tính chúng.
+   - queryKeys: bộ khoá CHỐT lúc refresh, các trang cuộn thêm gửi lại đúng bộ này — gửi bộ mới thì
+     tập lọc đổi giữa chừng, phân trang lệch và sót dòng.
+   - Dòng sửa SAU lúc tải (đang bật ẩn): ẩn ngay tại chỗ, bỏ tick, trừ khỏi số đếm/tổng (localHidden).
+   - Dòng server đã lọc mà nay hết thay đổi (xoá ở tab Thay đổi / Undo) → tải lại để hiện lại. */
+let queryKeys = [], localHidden = new Set(), lastResp = null, hideRefreshTimer = null;
 function applyHideEdited() {
+  if (tab !== 'targets') return;
+  if (hideEdited && queryKeys.some((k) => !rowHasEdit(k))) {
+    clearTimeout(hideRefreshTimer); hideRefreshTimer = setTimeout(refresh, 300); return;
+  }
+  let changed = false;
   document.querySelectorAll('#tbMain tr[data-k]').forEach((tr) => {
-    tr.style.display = (hideEdited && rowHasEdit(tr.dataset.k)) ? 'none' : '';
+    const k = tr.dataset.k, hide = hideEdited && rowHasEdit(k);
+    tr.style.display = hide ? 'none' : '';
+    if (hide && !localHidden.has(k)) { localHidden.add(k); changed = true; }
+    if (!hide && localHidden.delete(k)) changed = true;
+    if (hide && sel.delete(k)) { const cb = tr.querySelector('input[type=checkbox]'); if (cb) cb.checked = false; changed = true; }
   });
+  if (hideEdited) for (const k of [...sel]) if (rowHasEdit(k)) { sel.delete(k); changed = true; }
+  if (changed) { renderCounts(); updateSelInfo(); }
 }
-window.toggleHideEdited = (on) => { hideEdited = on; applyHideEdited(); };
+window.toggleHideEdited = (on) => { hideEdited = on; refresh(); };
 
 /* ===== Datasets ===== */
 async function loadDatasets(pickId) {
@@ -615,7 +633,8 @@ function filters() {
     return { ...c, v: Number(c.v) / 100, v2: c.v2 === undefined ? undefined : Number(c.v2) / 100 };
   };
   const entity = [...new Set(entSel.flatMap(id => ENT_PILLS.find(p => p.id === id)?.ents || []))];
-  return { q: $('fQ').value.trim(), sku: $('fSku') ? $('fSku').value.trim() : '', entity, chips: chips.map(toServer).filter(Boolean) };
+  return { q: $('fQ').value.trim(), sku: $('fSku') ? $('fSku').value.trim() : '', entity, chips: chips.map(toServer).filter(Boolean),
+    ...(hideEdited && tab === 'targets' ? { hidePending: true } : {}) };
 }
 
 const pageSizeFor = () => tab === 'terms' ? 60 : 500;
@@ -623,13 +642,15 @@ async function queryPage(p) {
   const url = tab === 'terms' ? '/api/adjust/terms-grouped' : '/api/adjust/query';
   const body = { id: dsId, filters: filters(), sort: $('sortField').value, dir: $('sortDir').value, page: p, pageSize: pageSizeFor() };
   if (tab !== 'terms') body.tab = tab;
-  if (chips.some(c => c.f === 'edited')) body.pendingKeys = [...new Set(edits.map(e => e.k))];
+  if (p === 1) queryKeys = (chips.some(c => c.f === 'edited') || (hideEdited && tab === 'targets')) ? [...new Set(edits.map(e => e.k))] : [];
+  if (queryKeys.length) body.pendingKeys = queryKeys;
   const r = await (await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })).json();
   if (!r.ok) { $('tableArea').innerHTML = `<span class="msg err">❌ ${esc(r.message)}</span>`; return null; }
   return r;
 }
 function updateLoadInfo(total) {
-  const loaded = tab === 'terms' ? loadedGroups : lastRows.length;
+  const loaded = tab === 'terms' ? loadedGroups : lastRows.length - localHidden.size;
+  if (tab !== 'terms') total = Math.max(0, total - localHidden.size);
   const unit = tab === 'terms' ? 'nhóm term' : 'dòng';
   const done = page >= totalPages;
   $('pgInfo').textContent = `Đã tải ${loaded} / ${total} ${unit}${done ? ' — hết' : ' · cuộn để tải thêm'}`;
@@ -653,33 +674,52 @@ async function refresh() {
   if (tab === 'changes') return renderChangesTab();
   if (!dsId) { $('tableArea').innerHTML = '<span class="hint">Import hoặc chọn dataset trước.</span>'; return; }
   page = 1; lastRows = []; lastCid = null; loadedGroups = 0; termGid = 0; termByKey.clear(); lastAsin = null; termAsinTotals = {};
+  localHidden = new Set(); clearTimeout(hideRefreshTimer);
   $('tableArea').scrollTop = 0;
   const r = await queryPage(1);
   if (!r) return;
   totalPages = Math.max(1, Math.ceil(r.total / r.pageSize));
-  $('cntInfo').textContent = `${r.total} ${tab === 'terms' ? 'nhóm term' : 'dòng'} khớp`;
+  lastResp = r;
   skuCount();
   skuPfIds = r.pfIds || null; renderPfCard(); // lọc SKU → bảng Portfolio theo portfolio của campaign khớp
-  if (r.skuMiss && r.skuMiss.length) {
-    const s = document.createElement('span');
-    s.style.color = '#c0392b'; s.title = r.skuMiss.join('\n');
-    s.textContent = ` · ${r.skuMiss.length} SKU không có trong dataset: ${r.skuMiss.slice(0, 6).join(', ')}${r.skuMiss.length > 6 ? '…' : ''}`;
-    $('cntInfo').appendChild(s);
-  }
-  const aggLbl = r.agg.level === 'campaign' ? 'tổng campaign' : 'tập lọc';
-  $('dsStats').innerHTML = `
-    <div class="stat"><b>${money(r.agg.sp)}</b><span>Spend (${aggLbl})</span></div>
-    <div class="stat"><b>${money(r.agg.sa)}</b><span>Sales (${aggLbl})</span></div>
-    <div class="stat"><b>${r.agg.or}</b><span>Orders</span></div>
-    <div class="stat"><b>${r.agg.clk}</b><span>Clicks</span></div>
-    <div class="stat"><b>${pct(r.agg.acos)}</b><span>ACoS</span></div>
-    <div class="stat"><b>${fmtYmd(r.meta.windowStart)} – ${fmtYmd(r.meta.windowEnd)}</b><span>Window</span></div>`;
+  renderCounts();
   if (tab === 'targets') renderTargetsInit(); else renderTermsInit();
   markSortHeader();
   appendBatch(r);
   updateLoadInfo(r.total);
   makeResizable(tab === 'terms' ? 'tblTerms' : 'tblTargets'); // khóa bề rộng sau khi có dữ liệu → kéo co được
   maybeLoadMore(r.total);
+}
+
+/* Số dòng khớp + thống kê Spend/Sales/Orders/Clicks/ACoS. Trừ các dòng ẩn tại chỗ (sửa khi đang bật
+   "Ẩn dòng đã chỉnh") theo đúng cách server cộng: tổng theo dòng Campaign thì chỉ trừ dòng Campaign,
+   tổng theo tập lọc thì trừ mọi dòng. */
+function renderCounts() {
+  const r = lastResp; if (!r) return;
+  const hid = tab === 'terms' ? [] : lastRows.filter((x) => localHidden.has(x.k));
+  const agg = { ...r.agg };
+  for (const x of hid) {
+    if (agg.level === 'campaign' && x.e !== 'Campaign') continue;
+    agg.sp -= x.sp || 0; agg.sa -= x.sa || 0; agg.or -= x.or || 0; agg.clk -= x.clk || 0;
+  }
+  if (hid.length) { agg.sp = Math.round(agg.sp * 100) / 100; agg.sa = Math.round(agg.sa * 100) / 100; agg.acos = agg.sa > 0 ? agg.sp / agg.sa : null; }
+  const total = r.total - hid.length;
+  $('cntInfo').textContent = `${total} ${tab === 'terms' ? 'nhóm term' : 'dòng'} khớp` + (hideEdited && tab === 'targets' ? ' · 🙈 đã ẩn dòng đã chỉnh' : '');
+  if (r.skuMiss && r.skuMiss.length) {
+    const s = document.createElement('span');
+    s.style.color = '#c0392b'; s.title = r.skuMiss.join('\n');
+    s.textContent = ` · ${r.skuMiss.length} SKU không có trong dataset: ${r.skuMiss.slice(0, 6).join(', ')}${r.skuMiss.length > 6 ? '…' : ''}`;
+    $('cntInfo').appendChild(s);
+  }
+  const aggLbl = agg.level === 'campaign' ? 'tổng campaign' : 'tập lọc';
+  $('dsStats').innerHTML = `
+    <div class="stat"><b>${money(agg.sp)}</b><span>Spend (${aggLbl})</span></div>
+    <div class="stat"><b>${money(agg.sa)}</b><span>Sales (${aggLbl})</span></div>
+    <div class="stat"><b>${agg.or}</b><span>Orders</span></div>
+    <div class="stat"><b>${agg.clk}</b><span>Clicks</span></div>
+    <div class="stat"><b>${pct(agg.acos)}</b><span>ACoS</span></div>
+    <div class="stat"><b>${fmtYmd(r.meta.windowStart)} – ${fmtYmd(r.meta.windowEnd)}</b><span>Window</span></div>`;
+  if (tab !== 'terms') updateLoadInfo(r.total);
 }
 
 // Cuộn gần đáy → tải thêm (infinite scroll)
@@ -873,7 +913,7 @@ function updateSelInfo() {
 }
 // Huy hiệu đếm ở thanh thao tác (Bulk / Search term): "☑ đã chọn n / tổng"
 function setSelBadges() {
-  const n = sel.size, total = tab === 'terms' ? (typeof termByKey !== 'undefined' ? termByKey.size : 0) : (lastRows ? lastRows.length : 0);
+  const n = sel.size, total = tab === 'terms' ? (typeof termByKey !== 'undefined' ? termByKey.size : 0) : (lastRows ? lastRows.length - localHidden.size : 0);
   document.querySelectorAll('.selBadge').forEach((b) => {
     b.textContent = `☑ Đã chọn ${n.toLocaleString('en-US')}${total ? ' / ' + total.toLocaleString('en-US') : ''}`;
     b.classList.toggle('on', n > 0);
@@ -888,8 +928,9 @@ window.tickAll = (on) => {
     updateSelInfo();
     return;
   }
-  if (on) lastRows.map(x => x.k).forEach(k => sel.add(k));
-  document.querySelectorAll('#tbMain input[type=checkbox]').forEach(cb => { cb.checked = on; });
+  // Dòng đang ẩn (đã chỉnh) không được chọn — chọn hết chỉ lấy dòng đang thấy
+  if (on) lastRows.map(x => x.k).filter(k => !localHidden.has(k)).forEach(k => sel.add(k));
+  document.querySelectorAll('#tbMain tr[data-k]').forEach(tr => { const cb = tr.querySelector('input[type=checkbox]'); if (cb) cb.checked = on && !localHidden.has(tr.dataset.k); });
   updateSelInfo();
 };
 // Guardrail: giá trị ngoài ngưỡng an toàn → trả cảnh báo (không chặn, chỉ báo)

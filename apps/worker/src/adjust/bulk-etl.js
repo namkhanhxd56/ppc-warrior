@@ -371,6 +371,12 @@ export function queryRows(list, q = {}) {
     if (f.edited === "hide") out = out.filter((r) => !ek.has(rowKey(r)));
     else if (f.edited === "only") out = out.filter((r) => ek.has(rowKey(r)));
   }
+  // Nút "🙈 Ẩn dòng đã chỉnh": bỏ các dòng đang có thay đổi chờ (client gửi khoá) — lọc thật để
+  // số dòng khớp, tổng Spend/Sales/Orders và "Chọn hết" không tính chúng
+  if (f.hidePending && Array.isArray(q.pendingKeys) && q.pendingKeys.length) {
+    const pk = new Set(q.pendingKeys);
+    out = out.filter((r) => !pk.has(rowKey(r)));
+  }
   // Khoảng chỉ số: {metric: [min, max]} — '' = không giới hạn
   for (const [metric, range] of Object.entries(f.ranges || {})) {
     const [min, max] = range;

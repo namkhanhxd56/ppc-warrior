@@ -1,7 +1,7 @@
 // Điều chỉnh Campaign (src/adjust/bulk-etl.js queryRows): sắp xếp theo chỉ số nào cũng phải giữ
 // các dòng của 1 campaign đi LIỀN NHAU (lỗi 03/12/2026: sort Spend làm dòng Product Targeting của
 // campaign Auto văng khỏi dòng Campaign của nó).
-import { queryRows } from "../src/adjust/bulk-etl.js";
+import { queryRows, rowKey } from "../src/adjust/bulk-etl.js";
 
 let ok = 0, bad = 0;
 const t = (n, c, x = "") => { c ? ok++ : bad++; console.log(`${c ? "✓" : "✗"} ${n}${x ? " — " + x : ""}`); };
@@ -31,6 +31,14 @@ t("Spend ↑: đảo thứ tự campaign", seq({ sort: "sp", dir: "asc" }).start
 t("ACoS ↓: spend không sales (∞) lên đầu", seq({ sort: "acos", dir: "desc" }).startsWith("A:C10"), seq({ sort: "acos", dir: "desc" }));
 const kwOnly = queryRows(L, { sort: "sp", dir: "desc", filters: { entity: ["Keyword", "Product Targeting"] } }).rows.map((r) => r.cid + r.sp).join(" ");
 t("lọc chỉ Target (không có dòng Campaign): vẫn gom theo campaign", kwOnly === "A8 A2 C7 B5", kwOnly);
+
+// "Ẩn dòng đã chỉnh" = lọc thật: số dòng + tổng không tính dòng đang có thay đổi chờ
+const kB = rowKey(L[4]); // dòng Campaign B (spend 5)
+const h = queryRows(L, { sort: "grp", filters: { hidePending: true }, pendingKeys: [kB] });
+t("hidePending: bỏ dòng đã chỉnh khỏi tổng dòng", h.total === L.length - 1 && !h.rows.some((r) => rowKey(r) === kB), String(h.total));
+t("hidePending: bỏ khỏi tổng Spend", h.agg.sp === 17, String(h.agg.sp));
+const h0 = queryRows(L, { sort: "grp", pendingKeys: [kB] });
+t("không bật ẩn thì giữ nguyên", h0.total === L.length && h0.agg.sp === 22, `${h0.total} ${h0.agg.sp}`);
 
 console.log(`${ok}/${ok + bad} đạt`);
 process.exit(bad ? 1 : 0);
