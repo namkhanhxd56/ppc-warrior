@@ -24,7 +24,7 @@ import { als, runAsUser, userDataDir } from "./src/db/user-context.js";
 import { keepUserCtx } from "./src/upload-ctx.js"; // multer làm rơi phân vùng user với file lớn — xem file
 
 dotenv.config();
-export const APP_VERSION = "0.53.1"; // tăng mỗi lần sửa API — UI đối chiếu để cảnh báo quên restart
+export const APP_VERSION = "0.53.3"; // tăng mỗi lần sửa API — UI đối chiếu để cảnh báo quên restart
 
 // RUN_MODE:
 // - "local" (mặc định): bấm Kiểm tra là scrape NGAY trên máy này (dùng 1 người, chạy local)
@@ -1735,6 +1735,13 @@ app.post("/api/adjust/apply-edits", (req, res) => {
     for (const b of Array.isArray(pfBudgets) ? pfBudgets : []) {
       const p = (ds.portfolios || []).find((x) => x.pfid === String(b?.pfid || ""));
       if (!p) continue;
+      // Tên mới → tên hiện tại của portfolio + cột Portfolio Name của mọi campaign trong portfolio đó
+      const newName = String(b.newName ?? "").replace(/\s+/g, " ").trim();
+      if (newName && newName !== p.name) {
+        p.name = newName;
+        for (const r of ds.records || []) if (r.pfid === p.pfid) r.pfname = newName;
+      }
+      if (b.bud === false) continue; // chỉ đổi tên — budget giữ nguyên
       const n = Number(b.amount) || 0;
       p.amount = n > 0 ? Math.round(n * 100) / 100 : null;
       if (n > 0 && /^\d{8}$/.test(String(b.start || ""))) p.start = String(b.start);
@@ -1889,10 +1896,26 @@ function buildPortfolioBudgetRows(ds, pfBudgets) {
   const pfMap = new Map((ds.portfolios || []).map((p) => [p.pfid, p]));
   // Giờ Los Angeles (Amazon Ads US) — UTC lệch sang ngày hôm sau từ 16-17h chiều LA
   const today = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Los_Angeles", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date()).replace(/-/g, "");
+  /* ĐỔI TÊN (03/12/2026): b.newName = tên mới (trống = giữ tên). b.bud === false = CHỈ đổi tên → để
+     TRỐNG mọi cột budget (Update chỉ đổi cột có giá trị) — tránh ghi lại Start Date cũ đã qua.
+     Tên portfolio phải duy nhất trong tài khoản → chặn trùng với portfolio khác / trùng nhau trong lô. */
+  const nameTaken = new Map((ds.portfolios || []).map((p) => [String(p.name || "").trim().toLowerCase(), p.pfid]));
+  const newNames = new Set();
   return pfBudgets.map((b) => {
     const pfid = String(b.pfid || "").trim();
     const cur = pfMap.get(pfid);
     if (!cur) throw new Error(`Portfolio ${pfid || "(trống)"} không có trong sheet Portfolios của dataset — import lại file bulk`);
+    const newName = String(b.newName ?? "").replace(/\s+/g, " ").trim();
+    if (newName && newName !== cur.name) {
+      if (newName.length > 255) throw new Error(`Tên portfolio quá dài (${newName.length} ký tự, tối đa 255): "${newName.slice(0, 60)}…"`);
+      const key = newName.toLowerCase(), owner = nameTaken.get(key);
+      if ((owner && owner !== pfid) || newNames.has(key)) throw new Error(`Tên portfolio "${newName}" đã có — Amazon không cho 2 portfolio trùng tên`);
+      newNames.add(key);
+    }
+    const nameOut = newName || cur.name;
+    if (b.bud === false) {
+      return { Product: "Portfolios", Entity: "Portfolio", Operation: "Update", "Portfolio ID": pfid, "Portfolio Name": nameOut };
+    }
     const n = b.amount === null || b.amount === "" || b.amount === undefined ? 0 : Number(b.amount);
     if (!isFinite(n) || n < 0 || n > 1e6) throw new Error(`Budget không hợp lệ cho portfolio "${cur.name}": ${b.amount}`);
     const start = /^\d{8}$/.test(String(b.start || "")) ? String(b.start) : "";
@@ -1902,7 +1925,7 @@ function buildPortfolioBudgetRows(ds, pfBudgets) {
     if (cap && cur.end && startOut && cur.end < startOut) throw new Error(`Portfolio "${cur.name}": Start Date ${startOut} sau End Date ${cur.end}`);
     return {
       Product: "Portfolios", Entity: "Portfolio", Operation: "Update",
-      "Portfolio ID": pfid, "Portfolio Name": cur.name,
+      "Portfolio ID": pfid, "Portfolio Name": nameOut,
       "Budget Amount": cap ? Math.round(n * 100) / 100 : undefined, "Budget Currency Code": cur.cur || "USD",
       "Budget Policy": policy, "Budget Start Date": startOut, "Budget End Date": cap && cur.end ? cur.end : undefined
     };

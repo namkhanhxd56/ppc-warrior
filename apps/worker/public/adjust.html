@@ -88,7 +88,12 @@
   .pf-card td.nm { max-width:340px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; text-align:left; }
   .pf-card input.pfb { width:90px; text-align:right; }
   @media (max-width: 900px) { .pf-card td.nm { white-space:normal; max-width:none; min-width:160px; word-break:break-word; } }
-  .pf-card input.pfb.edited { border-color:#e5a400; background:#fff8e1; font-weight:700; }
+  .pf-card input.pfb.edited, .pf-card input.pfn.edited { border-color:#e5a400; background:#fff8e1; font-weight:700; }
+  .pf-card input.pfn { width:330px; max-width:100%; }
+  /* Đã co kéo (table-layout:fixed) → ô theo đúng bề rộng cột */
+  #tblPf[style*="fixed"] td.nm { max-width:none; }
+  #tblPf[style*="fixed"] input.pfn, #tblPf[style*="fixed"] input.pfb { width:100%; }
+  .pf-card td.nm .hint { overflow:hidden; text-overflow:ellipsis; }
   .ib-out { color:#b12727; font-weight:600; } .ib-in { color:#157a3d; }
   .pf-ctl { display:flex; gap:6px 14px; align-items:center; flex-wrap:wrap; margin-bottom:6px; font-size:12px; white-space:nowrap; }
   .pf-ctl label { display:inline-flex !important; gap:4px; align-items:center; margin:0 0 0 auto !important; font-weight:400 !important; }
@@ -339,7 +344,7 @@ function makeResizable(tableId) {
   });
 }
 
-const UI_VERSION = '0.53.1';
+const UI_VERSION = '0.53.3';
 /* ===== THANH TIẾN ĐỘ QUÉT RANKING (dùng chung mọi trang) =====
    Lượt quét sống ở HÀNG ĐỢI trên server, không phải ở tab nào. Trước đây chuyển sang trang
    này là mất dấu — tệ hơn, bản cũ còn làm CHẾT luôn lượt quét vì vòng lặp điều phối nằm ở
@@ -446,19 +451,25 @@ function renderPfCard() {
     const b = p.budget, id = pfidOf(p), pend = pending.get(id);
     const curAmt = b ? b.amount : null;
     tot.cur += curAmt || 0; tot.neu += (pend ? pend.amount : curAmt) || 0;
+    const budEd = pend && pend.bud !== false;
     const editor = !b ? `<span class="hint" title="Sheet Portfolios của dataset không có portfolio này">—</span>`
-      : `<input type="text" inputmode="decimal" class="pfb ${pend ? 'edited' : ''}" data-pf="${esc(id)}" value="${pend ? (pend.amount ?? '') : (curAmt ?? '')}" placeholder="No Cap"
+      : `<input type="text" inputmode="decimal" class="pfb ${budEd ? 'edited' : ''}" data-pf="${esc(id)}" value="${budEd ? (pend.amount ?? '') : (curAmt ?? '')}" placeholder="No Cap"
           onchange="setPfBudget('${esc(id)}', this.value)" onkeydown="if(event.key==='Enter')this.blur()" title="Gõ số mới · để trống = No Cap">`;
+    const curName = b?.name || p.pfname || '';
+    const nameEd = pend && pend.newName;
+    const nameEditor = !b ? `<span class="hint" title="Sheet Portfolios của dataset không có portfolio này">${esc(p.pfname || '(không tên)')}</span>`
+      : `<input type="text" class="pfn ${nameEd ? 'edited' : ''}" value="${esc(nameEd || curName)}" maxlength="255"
+          onchange="setPfName('${esc(id)}', this.value)" onkeydown="if(event.key==='Enter')this.blur();if(event.key==='Escape'){this.value=${esc(JSON.stringify(curName))};this.blur()}" title="Sửa tên portfolio · Esc = trả tên cũ${nameEd ? ' · tên hiện tại: ' + esc(curName) : ''}">`;
     return `<tr>
-      <td class="nm" title="${esc(p.pfname)}">${esc(p.pfname || '(không tên)')}<div class="hint">${esc(id || '—')}</div></td>
+      <td class="nm">${nameEditor}<div class="hint">${esc(id || '—')}${nameEd ? ` · cũ: ${esc(curName)}` : ''}</div></td>
       <td>${b ? `<span class="${b.inBudget === 'Out of Budget' ? 'ib-out' : 'ib-in'}">${esc(b.inBudget || b.state || '')}</span>` : '—'}</td>
       <td><b>${b ? esc(pfBudLabel(curAmt)) : '—'}</b></td>
       <td>${editor}</td></tr>`;
   }).join('');
   const nPend = list.filter(p => pending.has(pfidOf(p))).length;
   box.innerHTML = `<h3>💼 Portfolio đang lọc (${list.length})
-      ${nPend ? `<span class="badge" style="background:#fff3d6;color:#8a5a00">${nPend} budget chờ xuất</span>` : ''}
-      <span class="hint" style="font-weight:400">sửa ô <b>Budget mới</b> → vào 📋 Thay đổi, xuất chung file bulk (sheet Portfolios)</span>
+      ${nPend ? `<span class="badge" style="background:#fff3d6;color:#8a5a00">${nPend} portfolio chờ xuất</span>` : ''}
+      <span class="hint" style="font-weight:400">sửa <b>tên</b> hoặc ô <b>Budget mới</b> → vào 📋 Thay đổi, xuất chung file bulk (sheet Portfolios)</span>
       <span style="margin-left:auto;display:inline-flex;gap:6px;align-items:center;font-weight:400;font-size:12px">
         Start Date khi xuất
         <label style="display:inline-flex;gap:4px;align-items:center;margin:0;font-weight:600;cursor:pointer" title="Start Date = hôm nay theo giờ Los Angeles, tính lúc bấm xuất file">
@@ -467,13 +478,14 @@ function renderPfCard() {
         ${pfToday ? '' : pfStart ? `<span class="chip-clear" onclick="setPfStart('')">giữ ngày cũ</span>` : '<span class="hint">trống = giữ ngày cũ</span>'}
       </span></h3>
     ${pfHasBudgets ? '' : `<div class="hint" style="color:#9a6400;margin-bottom:6px">⚠️ Dataset này import trước khi tool đọc sheet Portfolios — chưa có budget hiện tại. Import lại file bulk (có sheet Portfolios) để xem và sửa budget.</div>`}
-    <div class="scroll" style="max-height:300px"><table style="width:auto;max-width:100%"><thead><tr>
+    <div class="scroll" style="max-height:300px"><table id="tblPf" style="width:auto"><thead><tr>
       <th class="l">Portfolio</th><th>Trạng thái</th><th>Budget hiện tại</th><th>Budget mới</th></tr></thead>
     <tbody>${rows}</tbody>
     ${list.length > 1 ? `<tfoot><tr style="font-weight:700;background:#f0f3f9"><td class="l">Tổng</td><td></td><td>${money(tot.cur)}</td>
       <td>${tot.neu !== tot.cur ? money(tot.neu) : ''}</td></tr></tfoot>` : ''}
     </table></div>`;
   box.style.display = '';
+  makeResizable('tblPf'); // co kéo cột — độ rộng nhớ theo bảng, áp lại sau mỗi lần vẽ lại
 }
 window.setPfBudget = (pfid, raw) => {
   const p = pfRaw.find(x => (x.budget?.pfid || x.pfid) === pfid);
@@ -482,9 +494,34 @@ window.setPfBudget = (pfid, raw) => {
   const amount = t === '' ? null : parseFloat(t);
   if (t !== '' && (!isFinite(amount) || amount < 0)) { toast('❌ Budget phải là số ≥ 0 (để trống = No Cap)'); renderPfCard(); return; }
   const val = amount === 0 ? null : amount === null ? null : Math.round(amount * 100) / 100;
-  pfBudgets = pfBudgets.filter(b => b.pfid !== pfid);
-  if (val !== (p.budget.amount ?? null)) pfBudgets.push({ pfid, name: p.budget.name || p.pfname, old: p.budget.amount ?? null, amount: val });
+  const e = pfEntry(p, pfid);
+  e.bud = val !== (p.budget.amount ?? null);
+  e.amount = e.bud ? val : (p.budget.amount ?? null);
+  pfCommit(e);
+};
+/* Mỗi portfolio 1 dòng chờ xuất: {pfid, name (tên hiện tại), old, amount, bud (có đổi budget?), newName?}.
+   Dòng cũ (trước khi có đổi tên) không có `bud` → coi là đổi budget. Hết thay đổi → bỏ dòng. */
+function pfEntry(p, pfid) {
+  let e = pfBudgets.find(b => b.pfid === pfid);
+  if (!e) { e = { pfid, name: p.budget.name || p.pfname, old: p.budget.amount ?? null, amount: p.budget.amount ?? null, bud: false }; pfBudgets.push(e); }
+  return e;
+}
+function pfCommit(e) {
+  if (e.bud === false && !e.newName) pfBudgets = pfBudgets.filter(b => b !== e);
   renderChanges(); renderPfCard();
+}
+window.setPfName = (pfid, raw) => {
+  const p = pfRaw.find(x => (x.budget?.pfid || x.pfid) === pfid);
+  if (!p || !p.budget) return;
+  const cur = p.budget.name || p.pfname || '';
+  const v = String(raw ?? '').replace(/\s+/g, ' ').trim();
+  if (!v) { toast('❌ Tên portfolio không được để trống'); renderPfCard(); return; }
+  const taken = pfRaw.some(x => x !== p && (x.budget?.name || x.pfname || '').trim().toLowerCase() === v.toLowerCase())
+    || pfBudgets.some(b => b.pfid !== pfid && (b.newName || '').toLowerCase() === v.toLowerCase());
+  if (v !== cur && taken) { toast(`❌ Tên "${v}" đã có ở portfolio khác — Amazon không cho trùng tên`); renderPfCard(); return; }
+  const e = pfEntry(p, pfid);
+  if (v === cur) delete e.newName; else e.newName = v;
+  pfCommit(e);
 };
 window.setPfStart = (v) => { pfStart = v || ''; saveLedger(); renderPfCard(); if (tab === 'changes') renderChangesTab(); };
 window.setPfToday = (on) => { pfToday = !!on; saveLedger(); renderPfCard(); if (tab === 'changes') renderChangesTab(); };
@@ -997,6 +1034,15 @@ function restoreLedger() {
 }
 const nChanges = () => edits.length + negatives.length + creates.length + pfBudgets.length;
 const pfBudLabel = (v) => v === null || v === undefined ? 'No Cap' : money(v);
+// Mô tả 1 dòng portfolio chờ xuất: đổi budget và/hoặc đổi tên (b.bud undefined = dòng cũ = đổi budget)
+const pfChgText = (b, dark) => {
+  const nw = (s) => dark ? `<b style="color:#7ef0a8">${s}</b>` : `<span class="diff-new">${s}</span>`;
+  const od = (s) => dark ? `<b>${s}</b>` : `<span class="diff-old">${s}</span>`;
+  const parts = [];
+  if (b.bud !== false) parts.push(`Budget ${od(esc(pfBudLabel(b.old)))} → ${nw(esc(pfBudLabel(b.amount)))}`);
+  if (b.newName) parts.push(`Tên → ${nw(esc(b.newName))}`);
+  return parts.join(' · ');
+};
 window.toggleChg = () => { chgHidden = !chgHidden; renderChanges(); };
 function renderChanges(opts = {}) {
   saveLedger();
@@ -1027,7 +1073,7 @@ function renderChanges(opts = {}) {
     negatives.map((g, i) => `<div class="it"><span class="undo" onclick="undoNeg(${i})">✕</span>
       <span><span class="badge" style="background:#334;color:#9fd8b0">Create</span> 🚫 ${g.mt === 'negativePhrase' ? 'Phrase' : 'Exact'}: <b>${esc(g.term)}</b> · ${esc((g.name || '').slice(0, 38))}</span></div>`).join('') +
     pfBudgets.map((b, i) => `<div class="it"><span class="undo" onclick="undoPfBudget(${i})">✕</span>
-      <span>💼 Budget portfolio: <b>${esc(pfBudLabel(b.old))}</b> → <b style="color:#7ef0a8">${esc(pfBudLabel(b.amount))}</b> · ${esc((b.name || b.pfid).slice(0, 38))}</span></div>`).join('');
+      <span>💼 ${pfChgText(b, true)} · ${esc((b.name || b.pfid).slice(0, 38))}</span></div>`).join('');
   $('chgPanel').scrollTop = top;
 }
 /* ===== MODULE "THAY ĐỔI" — ngang cấp Campaigns & Targets / Search Terms =====
@@ -1085,16 +1131,16 @@ function renderChangesTab() {
       </tr></thead><tbody>${editRows}</tbody></table></div>` : '<span class="hint">Chưa có — sửa ở tab 🎯 Campaigns & Targets.</span>'}
     </div>
     <div class="chg-sec">
-      <h3>💼 Budget portfolio <span class="badge">${pfBudgets.length}</span>
+      <h3>💼 Portfolio (budget / tên) <span class="badge">${pfBudgets.length}</span>
         <span class="hint" style="font-weight:400">xuất vào sheet <b>Portfolios</b> (Operation Update) cùng file · Start Date: ${pfToday ? '<b>Today ' + fmtYmd(pfStartOut()) + '</b> (giờ LA) cho mọi dòng' : pfStart ? '<b>' + fmtYmd(pfStartOut()) + '</b> cho mọi dòng' : 'giữ ngày cũ của từng portfolio'}</span></h3>
       ${pfBudgets.length ? `<div class="scroll" style="max-height:260px"><table><thead><tr>
-        <th style="width:28px"></th><th class="l">Portfolio</th><th>ID</th><th>Cũ → Mới</th>
+        <th style="width:28px"></th><th class="l">Portfolio</th><th>ID</th><th class="l">Thay đổi</th>
       </tr></thead><tbody>${pfBudgets.map((b, i) => `<tr>
         <td><span class="undo" style="color:#c0392b;cursor:pointer;font-weight:700" onclick="undoPfBudget(${i})">✕</span></td>
         <td class="l" style="max-width:420px;overflow:hidden;text-overflow:ellipsis" title="${esc(b.name)}">${esc(b.name)}</td>
         <td class="hint">${esc(b.pfid)}</td>
-        <td><span class="diff-old">${esc(pfBudLabel(b.old))}</span> → <span class="diff-new">${esc(pfBudLabel(b.amount))}</span></td></tr>`).join('')}</tbody></table></div>`
-        : '<span class="hint">Chưa có — ở tab 🎯 Campaigns & Targets, thêm filter <b>Portfolio name</b> rồi sửa ô Budget mới trong bảng portfolio.</span>'}
+        <td class="l">${pfChgText(b, false)}</td></tr>`).join('')}</tbody></table></div>`
+        : '<span class="hint">Chưa có — ở tab 🎯 Campaigns & Targets, thêm filter <b>Portfolio name</b> rồi sửa tên hoặc ô Budget mới trong bảng portfolio.</span>'}
     </div>
     <div class="chg-sec">
       <h3>🚫 Negative keyword (cấp ad group) <span class="badge">${negatives.length}</span></h3>
@@ -1133,7 +1179,7 @@ async function doExport() {
   if (warns && !await confirmBox(`Có <b>${warns}</b> giá trị ngoài ngưỡng an toàn (⚠️). Vẫn xuất file?`, '⚠️ Kiểm tra lại', 'Vẫn xuất')) return;
   setMsg('', '⏳ Đang tạo file...');
   const res = await fetch('/api/adjust/export-all', { method: 'POST', headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ id: dsId, edits, negatives, creates, pfBudgets: pfBudgets.map(b => ({ ...b, start: pfStartOut() })) }) });
+    body: JSON.stringify({ id: dsId, edits, negatives, creates, pfBudgets: pfBudgets.map(b => ({ ...b, start: b.bud !== false ? pfStartOut() : "" })) }) });
   if (!res.ok) {
     const e = await res.json().catch(() => ({}));
     setMsg('err', '❌ ' + (e.message || res.status));
@@ -1163,7 +1209,7 @@ async function doExport() {
   if (choice === true) {
     // Áp dụng vào dataset làm mặc định mới, rồi dọn danh sách chờ
     let r = {};
-    try { r = await (await fetch('/api/adjust/apply-edits', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: dsId, edits, pfBudgets: pfBudgets.map(b => ({ ...b, start: pfStartOut() })) }) })).json(); } catch {}
+    try { r = await (await fetch('/api/adjust/apply-edits', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: dsId, edits, pfBudgets: pfBudgets.map(b => ({ ...b, start: b.bud !== false ? pfStartOut() : "" })) }) })).json(); } catch {}
     if (!r.ok) { alertBox('⚠️ Không áp dụng được: ' + esc(r.message || 'lỗi server') + '<br><span class="hint">Danh sách thay đổi vẫn được giữ.</span>', '❌ Áp dụng thất bại'); return; }
     const nPf = pfBudgets.length;
     edits = []; negatives = []; creates = []; pfBudgets = []; bulkUndo = []; renderChanges(); await loadPortfolios(); await refresh();
