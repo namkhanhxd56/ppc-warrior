@@ -381,6 +381,14 @@ export function queryRows(list, q = {}) {
   out = applyChips(out, list, f.chips, q.editedKeys);
 
   const total = out.length;
+  /* Lọc theo SKU → trả kèm danh sách portfolio của các campaign khớp (TOÀN BỘ tập lọc, không chỉ trang
+     đang xem) để UI hiện bảng "Portfolio đang lọc" sửa budget / tên mà không cần thêm chip Portfolio. */
+  let pfIds = null;
+  if (f.sku) {
+    const pfOfCid = new Map();
+    for (const r of list) if (r.e === "Campaign" && r.pfid) pfOfCid.set(r.cid, r.pfid);
+    pfIds = [...new Set(out.map((r) => pfOfCid.get(r.cid)).filter(Boolean))];
+  }
   // Tổng hợp KHÔNG cộng dồn trùng cấp: chỉ cộng dòng Campaign (đã là tổng campaign).
   // Nếu tập lọc không có dòng Campaign (vd lọc riêng Keyword) → cộng chính tập đó (cùng cấp).
   const campRows = out.filter((r) => r.e === "Campaign");
@@ -427,7 +435,7 @@ export function queryRows(list, q = {}) {
 
   const pageSize = Math.min(500, q.pageSize || 100);
   const page = Math.max(1, q.page || 1);
-  return { total, agg, page, pageSize, rows: out.slice((page - 1) * pageSize, page * pageSize), ...(skuMiss ? { skuMiss } : {}) };
+  return { total, agg, page, pageSize, rows: out.slice((page - 1) * pageSize, page * pageSize), ...(skuMiss ? { skuMiss } : {}), ...(pfIds ? { pfIds } : {}) };
 }
 
 /** Ô SKU: tách danh sách dán vào (xuống dòng / phẩy / chấm phẩy / tab / khoảng trắng), bỏ trùng. */

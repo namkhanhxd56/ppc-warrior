@@ -345,7 +345,7 @@ function makeResizable(tableId) {
   });
 }
 
-const UI_VERSION = '0.53.4';
+const UI_VERSION = '0.53.5';
 /* ===== THANH TIẾN ĐỘ QUÉT RANKING (dùng chung mọi trang) =====
    Lượt quét sống ở HÀNG ĐỢI trên server, không phải ở tab nào. Trước đây chuyển sang trang
    này là mất dấu — tệ hơn, bản cũ còn làm CHẾT luôn lượt quét vì vòng lặp điều phối nằm ở
@@ -438,12 +438,27 @@ async function loadPortfolios() {
    Có chip Portfolio name → hiện budget hiện tại (sheet Portfolios của file bulk) + số liệu campaign trong
    window, sửa "Budget mới" ngay tại bảng → vào danh sách Thay đổi, xuất chung file bulk (sheet Portfolios). */
 const pfChipVals = () => (chips.find(c => c.lvl === 'camp' && c.f === 'pf')?.in || []).filter(v => v !== '__none__');
+/* Nguồn danh sách portfolio của bảng: chip Portfolio name (ưu tiên) → không có chip mà đang lọc SKU thì
+   lấy portfolio của các campaign khớp SKU (server trả pfIds theo TOÀN BỘ tập lọc, 03/12/2026). */
+let skuPfIds = null;
+let pfHide = (() => { try { return localStorage.getItem('ppcw_adj_pfhide') === '1'; } catch { return false; } })();
+window.togglePfCard = () => { pfHide = !pfHide; try { localStorage.setItem('ppcw_adj_pfhide', pfHide ? '1' : '0'); } catch {} renderPfCard(); };
 function renderPfCard() {
   const box = $('pfCard');
   if (!box) return;
-  const vals = pfChipVals();
+  let vals = pfChipVals(), bySku = false;
+  if (!vals.length && skuPfIds && skuPfIds.length && ($('fSku')?.value || '').trim()) { vals = skuPfIds; bySku = true; }
   if (tab !== 'targets' || !dsId || !vals.length) { box.style.display = 'none'; return; }
   const list = vals.map(v => pfRaw.find(p => (p.pfid || p.pfname) === v)).filter(Boolean);
+  const nPendAll = list.filter(p => pfBudgets.some(b => b.pfid === (p.budget?.pfid || p.pfid))).length;
+  const toggleBtn = `<button type="button" class="btn-sm" onclick="togglePfCard()" style="background:#fff;border:1px solid #ccd3e0;font-weight:600" title="${pfHide ? 'Hiện bảng sửa budget / tên portfolio' : 'Thu gọn bảng — thay đổi đang chờ vẫn giữ nguyên'}">${pfHide ? '▸ Hiện' : '▾ Ẩn'}</button>`;
+  const srcHint = bySku ? '<span class="hint" style="font-weight:400">· theo SKU đang lọc</span>' : '';
+  if (pfHide) {
+    box.innerHTML = `<h3 style="margin:0">${toggleBtn} 💼 Portfolio đang lọc (${list.length}) ${srcHint}
+      ${nPendAll ? `<span class="badge" style="background:#fff3d6;color:#8a5a00">${nPendAll} portfolio chờ xuất</span>` : ''}</h3>`;
+    box.style.display = '';
+    return;
+  }
   const pending = new Map(pfBudgets.map(b => [b.pfid, b]));
   const pfidOf = (p) => p.budget?.pfid || p.pfid || '';
   // Chỉ budget của portfolio (sheet Portfolios) — người dùng không cần số liệu campaign ở bảng này
@@ -468,7 +483,7 @@ function renderPfCard() {
       <td>${editor}</td></tr>`;
   }).join('');
   const nPend = list.filter(p => pending.has(pfidOf(p))).length;
-  box.innerHTML = `<h3>💼 Portfolio đang lọc (${list.length})
+  box.innerHTML = `<h3>${toggleBtn} 💼 Portfolio đang lọc (${list.length}) ${srcHint}
       ${nPend ? `<span class="badge" style="background:#fff3d6;color:#8a5a00">${nPend} portfolio chờ xuất</span>` : ''}
       <span class="hint" style="font-weight:400">sửa <b>tên</b> hoặc ô <b>Budget mới</b> → vào 📋 Thay đổi, xuất chung file bulk (sheet Portfolios)</span>
       <span style="margin-left:auto;display:inline-flex;gap:6px;align-items:center;font-weight:400;font-size:12px">
@@ -635,6 +650,7 @@ async function refresh() {
   totalPages = Math.max(1, Math.ceil(r.total / r.pageSize));
   $('cntInfo').textContent = `${r.total} ${tab === 'terms' ? 'nhóm term' : 'dòng'} khớp`;
   skuCount();
+  skuPfIds = r.pfIds || null; renderPfCard(); // lọc SKU → bảng Portfolio theo portfolio của campaign khớp
   if (r.skuMiss && r.skuMiss.length) {
     const s = document.createElement('span');
     s.style.color = '#c0392b'; s.title = r.skuMiss.join('\n');
