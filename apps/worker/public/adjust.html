@@ -180,7 +180,8 @@
       <b style="font-size:12px">🔎</b>
       <input type="text" id="fQ" placeholder="Tên campaign / keyword / ASIN / term" style="width:230px">
       <b style="font-size:12px">SKU</b>
-      <input type="text" id="fSku" placeholder="Lọc theo SKU" style="width:140px" title="Giữ cả cây campaign có Product Ad mang SKU khớp">
+      <input type="text" id="fSku" placeholder="Lọc theo SKU · dán được nhiều mã" style="width:190px" title="1 mã = tìm gần đúng · dán DANH SÁCH SKU (mỗi dòng 1 mã, hoặc cách nhau bằng phẩy / khoảng trắng) = khớp đúng từng SKU. Giữ cả cây campaign có Product Ad mang SKU khớp">
+      <span class="hint" id="skuCnt"></span>
       <button class="btn-sm" id="btnFilter">Tìm</button>
       <span id="chipCtl" style="display:contents">
         <span style="position:relative;display:inline-block">
@@ -344,7 +345,7 @@ function makeResizable(tableId) {
   });
 }
 
-const UI_VERSION = '0.53.3';
+const UI_VERSION = '0.53.4';
 /* ===== THANH TIẾN ĐỘ QUÉT RANKING (dùng chung mọi trang) =====
    Lượt quét sống ở HÀNG ĐỢI trên server, không phải ở tab nào. Trước đây chuyển sang trang
    này là mất dấu — tệ hơn, bản cũ còn làm CHẾT luôn lượt quét vì vòng lặp điều phối nằm ở
@@ -633,6 +634,13 @@ async function refresh() {
   if (!r) return;
   totalPages = Math.max(1, Math.ceil(r.total / r.pageSize));
   $('cntInfo').textContent = `${r.total} ${tab === 'terms' ? 'nhóm term' : 'dòng'} khớp`;
+  skuCount();
+  if (r.skuMiss && r.skuMiss.length) {
+    const s = document.createElement('span');
+    s.style.color = '#c0392b'; s.title = r.skuMiss.join('\n');
+    s.textContent = ` · ${r.skuMiss.length} SKU không có trong dataset: ${r.skuMiss.slice(0, 6).join(', ')}${r.skuMiss.length > 6 ? '…' : ''}`;
+    $('cntInfo').appendChild(s);
+  }
   const aggLbl = r.agg.level === 'campaign' ? 'tổng campaign' : 'tập lọc';
   $('dsStats').innerHTML = `
     <div class="stat"><b>${money(r.agg.sp)}</b><span>Spend (${aggLbl})</span></div>
@@ -1384,6 +1392,22 @@ $('tabRules').onclick = () => setTab('rules');
 $('btnFilter').onclick = () => { page = 1; refresh(); };
 $('fQ').addEventListener('keydown', (e) => { if (e.key === 'Enter') { page = 1; refresh(); } });
 if ($('fSku')) $('fSku').addEventListener('keydown', (e) => { if (e.key === 'Enter') { page = 1; refresh(); } });
+/* Dán DANH SÁCH SKU vào ô 1 dòng: ô text nuốt mất xuống dòng → tự đọc clipboard, nối các mã bằng ", "
+   rồi lọc ngay. Đếm số mã ở cạnh ô; mã không có trong dataset báo ở dòng đếm kết quả (skuMiss). */
+const skuCodes = () => [...new Set(($('fSku')?.value || '').split(/[\s,;|]+/).map(s => s.trim()).filter(Boolean))];
+function skuCount() { const n = skuCodes().length; if ($('skuCnt')) $('skuCnt').textContent = n > 1 ? `${n} SKU` : ''; }
+if ($('fSku')) {
+  $('fSku').addEventListener('paste', (e) => {
+    const t = (e.clipboardData || window.clipboardData)?.getData('text') || '';
+    const codes = t.split(/[\s,;|]+/).map(s => s.trim()).filter(Boolean);
+    if (codes.length < 2) return; // 1 mã: để trình duyệt dán như thường
+    e.preventDefault();
+    const merged = [...new Set([...skuCodes(), ...codes])];
+    $('fSku').value = merged.join(', ');
+    skuCount(); page = 1; refresh();
+  });
+  $('fSku').addEventListener('input', skuCount);
+}
 
 /* ===== FILTER DẠNG CHIP (kiểu Amazon Ads console) =====
    Chỉ giữ filter có số liệu trong file bulk. Bỏ các filter Amazon tính từ báo cáo khác:

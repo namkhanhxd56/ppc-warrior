@@ -339,10 +339,23 @@ export function queryRows(list, q = {}) {
     out = out.filter((r) => okCids.has(r.cid));
   }
   // SKU chỉ nằm ở dòng Product Ad → lọc CẢ CÂY campaign có Product Ad mang SKU khớp (như portfolio).
+  // 1 mã = tìm gần đúng (chứa) như cũ; DANH SÁCH (dán nhiều mã, cách bằng xuống dòng / phẩy / khoảng
+  // trắng) = khớp ĐÚNG từng SKU (BSV742-SNV không kéo theo BSV742-SNV-2) — mã không thấy trả về skuMiss.
+  let skuMiss = null;
   if (f.sku) {
-    const s = String(f.sku).toLowerCase();
+    const codes = splitSkuList(f.sku);
     const okCids = new Set();
-    for (const r of list) if (r.sku && r.sku.toLowerCase().includes(s)) okCids.add(r.cid);
+    if (codes.length > 1) {
+      const want = new Set(codes.map((c) => c.toLowerCase())), seen = new Set();
+      for (const r of list) {
+        const k = r.sku && r.sku.toLowerCase();
+        if (k && want.has(k)) { okCids.add(r.cid); seen.add(k); }
+      }
+      skuMiss = codes.filter((c) => !seen.has(c.toLowerCase()));
+    } else {
+      const s = (codes[0] || String(f.sku)).toLowerCase();
+      for (const r of list) if (r.sku && r.sku.toLowerCase().includes(s)) okCids.add(r.cid);
+    }
     out = out.filter((r) => okCids.has(r.cid));
   }
   if (f.matchType) out = out.filter((r) => (r.mt || "").toLowerCase() === f.matchType.toLowerCase());
@@ -414,7 +427,12 @@ export function queryRows(list, q = {}) {
 
   const pageSize = Math.min(500, q.pageSize || 100);
   const page = Math.max(1, q.page || 1);
-  return { total, agg, page, pageSize, rows: out.slice((page - 1) * pageSize, page * pageSize) };
+  return { total, agg, page, pageSize, rows: out.slice((page - 1) * pageSize, page * pageSize), ...(skuMiss ? { skuMiss } : {}) };
+}
+
+/** Ô SKU: tách danh sách dán vào (xuống dòng / phẩy / chấm phẩy / tab / khoảng trắng), bỏ trùng. */
+export function splitSkuList(s) {
+  return [...new Set(String(s || "").split(/[\s,;|]+/).map((x) => x.trim()).filter(Boolean))];
 }
 
 /* ============================================================
