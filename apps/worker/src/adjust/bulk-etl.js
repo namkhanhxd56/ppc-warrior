@@ -406,35 +406,44 @@ export function queryRows(list, q = {}) {
   agg.acos = agg.sa > 0 ? r4(agg.sp / agg.sa) : null;
   agg.level = campRows.length ? "campaign" : "filtered"; // nhãn: tổng theo campaign hay theo tập lọc
 
+  /* Sắp xếp LUÔN GIỮ CÂY CAMPAIGN LIỀN NHAU (03/12/2026 — trước đây sort theo chỉ số xếp TỪNG DÒNG
+     riêng nên dòng Product Targeting của campaign Auto văng khỏi dòng Campaign của nó).
+     - Thứ tự giữa các campaign: theo chỉ số đã chọn của DÒNG CAMPAIGN; tập lọc không có dòng Campaign
+       (VD chỉ lọc Keyword) thì lấy dòng "đứng đầu" của nhóm theo đúng chiều sort.
+     - Trong 1 campaign: thứ tự entity như file (Campaign → Bidding Adjustment → Ad Group → Product Ad →
+       Keyword → Product Targeting), cùng entity thì theo chỉ số đã chọn.
+     "Nhóm campaign" (grp) = sắp theo Spend giảm dần. Ô trống luôn nằm CUỐI dù tăng hay giảm;
+     ACoS null mà có spend (tiêu tiền không ra đơn) coi là ∞. */
   const sortF = q.sort || "grp";
-  const dir = q.dir === "asc" ? 1 : -1;
-  if (sortF === "grp") {
-    // Nhóm theo campaign, thứ tự entity như file: Campaign → Bidding Adjustment → Ad Group → Product Ad → Keyword → Product Targeting
+  const metric = sortF === "grp" ? "sp" : SORTABLE.has(sortF) ? sortF : null;
+  if (metric) {
+    const d = sortF === "grp" ? -1 : (q.dir === "asc" ? 1 : -1);
     const ER = { "Campaign": 0, "Bidding Adjustment": 1, "Ad Group": 2, "Product Ad": 3, "Keyword": 4, "Product Targeting": 5 };
-    const campSpend = {};
-    for (const r of out) if (r.e === "Campaign") campSpend[r.cid] = r.sp;
+    const val = (r) => {
+      const v = r[metric];
+      if (v === null || v === undefined || v === "") return metric === "acos" && r.sp > 0 ? Infinity : null;
+      return typeof v === "string" ? v.toLowerCase() : v;
+    };
+    const cmpV = (av, bv) => {
+      if (av === null || bv === null) return av === bv ? 0 : av === null ? 1 : -1;
+      return av < bv ? -d : av > bv ? d : 0;
+    };
+    const rep = new Map(), hasCamp = new Set();
+    for (const r of out) {
+      const v = val(r);
+      if (r.e === "Campaign") { rep.set(r.cid, v); hasCamp.add(r.cid); continue; }
+      if (hasCamp.has(r.cid)) continue;
+      if (!rep.has(r.cid) || cmpV(v, rep.get(r.cid)) < 0) rep.set(r.cid, v);
+    }
     out = out.slice().sort((a, b) => {
       if (a.cid !== b.cid) {
-        const ga = campSpend[a.cid] ?? -1, gb = campSpend[b.cid] ?? -1; // campaign spend cao lên trước
-        if (ga !== gb) return gb - ga;
-        return a.cid < b.cid ? -1 : 1;
+        const c = cmpV(rep.get(a.cid) ?? null, rep.get(b.cid) ?? null);
+        if (c) return c;
+        return String(a.cid) < String(b.cid) ? -1 : 1;
       }
       const ea = ER[a.e] ?? 9, eb = ER[b.e] ?? 9;
       if (ea !== eb) return ea - eb;
-      return (b.sp || 0) - (a.sp || 0);
-    });
-  } else if (SORTABLE.has(sortF)) {
-    // Ô trống (Bid của dòng Campaign, Budget của Keyword...) luôn nằm CUỐI dù tăng hay giảm.
-    // ACoS null mà có spend = tiêu tiền không ra đơn → coi là ∞ (xếp như ACoS cao nhất).
-    const val = (r) => {
-      const v = r[sortF];
-      if (v === null || v === undefined || v === "") return sortF === "acos" && r.sp > 0 ? Infinity : null;
-      return typeof v === "string" ? v.toLowerCase() : v;
-    };
-    out = out.slice().sort((a, b) => {
-      const av = val(a), bv = val(b);
-      if (av === null || bv === null) return av === bv ? 0 : av === null ? 1 : -1;
-      return av < bv ? -dir : av > bv ? dir : 0;
+      return cmpV(val(a), val(b));
     });
   }
 

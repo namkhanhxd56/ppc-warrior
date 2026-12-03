@@ -56,6 +56,10 @@
   .ms-paste .act { display:flex; gap:8px; align-items:center; margin-top:6px; }
   .ms-paste .msg { font-size:11.5px; color:var(--mut); margin-top:5px; line-height:1.4; }
   .ms-paste .msg b.miss { color:#e04545; }
+  .ms-opt .adh { font-size:10.5px; font-weight:600; color:#b26a00; background:#fff4de; border-radius:5px; padding:1px 6px; white-space:nowrap; }
+  .ms-opt .rm { margin-left:auto; color:#9aa4b5; font-weight:700; padding:0 4px; cursor:pointer; }
+  .ms-opt .rm:hover { color:#e04545; }
+  #sku.bad { border-color:#e04545; background:#fff6f6; }
   #asinPop { max-height:340px; min-width:400px; right:auto; }
   input.pfId { margin-top:4px; font-size:12px; font-variant-numeric:tabular-nums; }
   .row.fields input.pfId { height:30px; }
@@ -245,7 +249,7 @@
   <!-- ===== 1. Thông tin sản phẩm ===== -->
   <div class="card" id="cardProd">
     <h2>1️⃣ Thông tin sản phẩm</h2>
-    <p class="sub">ASIN lấy từ <a href="/catalog.html">📋 Danh mục Tài sản</a>. Chọn ASIN là <b>SKU</b> và <b>Portfolio</b> tự điền — SKU khoá (sửa ở Danh mục), Portfolio sửa được tại đây cho riêng lượt này. Tên phân loại và mã cá nhân cũng lấy từ Danh mục.</p>
+    <p class="sub">ASIN lấy từ <a href="/catalog.html">📋 Danh mục Tài sản</a>. Chọn ASIN là <b>SKU</b> và <b>Portfolio</b> tự điền — cả hai sửa được tại đây cho riêng lượt này. ASIN <b>chưa có trong Danh mục</b>: bấm <b>📋 Dán mã</b> trong ô ASIN, dán <code>ASIN SKU</code> mỗi dòng. Portfolio ngoài danh sách: điền ID (hoặc <code>ID | tên</code>) ở ô cạnh ô chọn.</p>
     <div class="row fields">
       <div style="flex:0 0 130px"><label title="Lọc danh sách ASIN và mọi ô Portfolio theo tài khoản seller. Chọn ASIN thì tự nhảy theo Acc của ASIN đó.">Account</label>
         <select id="accSel"><option value="">Tất cả acc</option></select></div>
@@ -256,7 +260,7 @@
         </div>
         <select id="asin" multiple style="display:none"></select></div>
       <div style="flex:0 0 190px"><label>SKU</label>
-        <input type="text" id="sku" readonly style="background:#f4f6fa;color:#667"></div>
+        <input type="text" id="sku" autocomplete="off" placeholder="tự điền theo ASIN · sửa được" title="Tự điền theo Danh mục — sửa được cho lượt này (SKU ngoài danh mục). Chọn nhiều ASIN: điền SKU theo đúng thứ tự, cách nhau bằng · hoặc dấu phẩy. Xoá trống = về SKU của Danh mục."></div>
       <div style="flex:0 0 224px"><label>Portfolio chung</label>
         <select id="pfGlobal" class="pfSel"></select></div>
       <div style="flex:0 0 168px"><label>Ngày tạo (Exact)</label><input type="date" id="startDate"></div>
@@ -717,7 +721,7 @@ if (BULK) {
 }
 
 /* ===== Cảnh báo server chạy code cũ ===== */
-const UI_VERSION = '0.53.8';
+const UI_VERSION = '0.53.9';
 /* ===== THANH TIẾN ĐỘ QUÉT RANKING (dùng chung mọi trang) =====
    Lượt quét sống ở HÀNG ĐỢI trên server, không phải ở tab nào. Trước đây chuyển sang trang
    này là mất dấu — tệ hơn, bản cũ còn làm CHẾT luôn lượt quét vì vòng lặp điều phối nằm ở
@@ -855,12 +859,48 @@ const SAVE_FIELDS = ['sku','asin','category','manager','nameKw','namePt','namePt
    ID cũ không còn trong danh mục vẫn được giữ làm option riêng — không tự ý đổi campaign cũ. */
 /* ===== Sản phẩm từ Danh mục ===== */
 let catalog = [];
+
+/* ===== ASIN / SKU / Portfolio NGOÀI DANH MỤC (chỉ trang Tạo Campaign) =====
+   adhoc.products: ASIN chưa có trong Danh mục Tài sản (dán ở 📋 Dán mã) — gộp vào `catalog`
+   với cờ adhoc để mọi luồng cũ (ô chọn, payload) chạy y nguyên. adhoc.sku: SKU sửa tay cho
+   lượt này (đè SKU của Danh mục). adhoc.pfNames: tên của Portfolio ID ngoài danh mục (để
+   {ASIN} = "ASINs - <tên portfolio>" vẫn có tên). Lưu localStorage — không đụng Danh mục. */
+const ADHOC_KEY = 'ppcw_launch_adhoc_v1';
+const ASIN_RE = /^(B0[A-Z0-9]{8}|\d{9}[\dX])$/i;
+let adhoc = { products: {}, sku: {}, pfNames: {} };
+try {
+  const d = JSON.parse(localStorage.getItem(ADHOC_KEY) || 'null');
+  if (d && !BULK) adhoc = { products: d.products || {}, sku: d.sku || {}, pfNames: d.pfNames || {} };
+} catch {}
+function saveAdhoc() { if (!BULK) try { localStorage.setItem(ADHOC_KEY, JSON.stringify(adhoc)); } catch {} }
+const skuOf = (c) => (c ? (adhoc.sku[c.asin] ?? c.sku ?? '') : '');
+function addAdhocAsin(asin, sku) {
+  asin = String(asin).toUpperCase();
+  let c = catalog.find((x) => x.asin === asin);
+  if (!c) {
+    adhoc.products[asin] = { asin, type: 'FBA' };
+    c = { asin, sku: '', type: 'FBA', acc: '', adhoc: true };
+    catalog.push(c);
+    if (!$('asin').querySelector(`option[value="${asin}"]`)) $('asin').insertAdjacentHTML('beforeend', `<option value="${asin}">${asin}</option>`);
+  }
+  if (sku) { if (sku === (c.sku || '')) delete adhoc.sku[asin]; else adhoc.sku[asin] = sku; }
+  saveAdhoc();
+  return c;
+}
+function removeAdhocAsin(asin) {
+  delete adhoc.products[asin]; delete adhoc.sku[asin]; saveAdhoc();
+  catalog = catalog.filter((c) => !(c.adhoc && c.asin === asin));
+  const o = $('asin').querySelector(`option[value="${asin}"]`); if (o) o.remove();
+  buildAsinPop();
+  $('asin').dispatchEvent(new Event('change'));
+}
+
 function pickedProducts() {
   const sel = $('asin');
   return [...(sel ? sel.selectedOptions : [])]
     .map((o) => catalog.find((c) => c.asin === o.value))
     .filter(Boolean)
-    .map((c) => ({ asin: c.asin, sku: c.sku, type: c.type }));
+    .map((c) => ({ asin: c.asin, sku: skuOf(c), type: c.type }));
 }
 let catalogManager = '';
 
@@ -882,23 +922,35 @@ function applyAccFilter() {
 }
 
 /* Dán mã: nhận ASIN hoặc SKU (không phân biệt hoa thường), tách theo xuống dòng / phẩy / khoảng trắng.
-   Mã không có trong Danh mục hoặc ASIN chưa có SKU → báo lại, không chọn. */
+   Dòng "ASIN SKU" (2 mã, mã đầu là ASIN, mã sau không phải ASIN — dán 2 cột từ Excel cũng được)
+   = ASIN kèm SKU cho lượt này. ASIN chưa có trong Danh mục → thêm vào ô chọn (✍️ ngoài DM).
+   Mã không phải ASIN mà cũng không khớp SKU nào → báo lại. ASIN chưa có SKU vẫn chọn, nhắc điền SKU. */
 function pickByCodes(text, replace) {
-  const codes = [...new Set(String(text || '').split(/[\s,;|]+/).map((s) => s.trim()).filter(Boolean))];
   const byAsin = new Map(catalog.map((c) => [String(c.asin).toUpperCase(), c]));
-  const bySku = new Map(catalog.filter((c) => c.sku).map((c) => [String(c.sku).toLowerCase(), c]));
-  const picked = [], miss = [], noSku = [];
-  for (const code of codes) {
-    const c = byAsin.get(code.toUpperCase()) || bySku.get(code.toLowerCase());
-    if (!c) { miss.push(code); continue; }
-    if (!c.sku) { noSku.push(c.asin); continue; }
-    if (!picked.includes(c.asin)) picked.push(c.asin);
+  const bySku = new Map(catalog.filter((c) => skuOf(c)).map((c) => [String(skuOf(c)).toLowerCase(), c]));
+  const picked = [], miss = [], noSku = [], added = [];
+  const take = (c) => { if (!picked.includes(c.asin)) picked.push(c.asin); };
+  for (const line of String(text || '').split(/\r?\n/)) {
+    const toks = (/[\t|,;]/.test(line) ? line.split(/[\t|,;]+/) : line.split(/\s+/)).map((s) => s.trim()).filter(Boolean);
+    if (toks.length === 2 && ASIN_RE.test(toks[0]) && !ASIN_RE.test(toks[1])) {
+      const isNew = !byAsin.has(toks[0].toUpperCase());
+      const c = addAdhocAsin(toks[0], toks[1]);
+      if (isNew) { added.push(c.asin); byAsin.set(c.asin, c); }
+      take(c); continue;
+    }
+    for (const code of toks) {
+      let c = byAsin.get(code.toUpperCase()) || bySku.get(code.toLowerCase());
+      if (!c && ASIN_RE.test(code)) { c = addAdhocAsin(code); added.push(c.asin); byAsin.set(c.asin, c); }
+      if (!c) { if (!miss.includes(code)) miss.push(code); continue; }
+      take(c);
+    }
   }
+  for (const a of picked) if (!skuOf(catalog.find((c) => c.asin === a))) noSku.push(a);
   const sel = $('asin');
   if (replace) [...sel.options].forEach((o) => { o.selected = false; });
   for (const a of picked) { const o = [...sel.options].find((x) => x.value === a); if (o) o.selected = true; }
   sel.dispatchEvent(new Event('change'));
-  return { picked, miss, noSku };
+  return { picked, miss, noSku, added };
 }
 
 /* ===== Ô ASIN: 1 dòng + bảng xổ xuống có checkbox =====
@@ -912,7 +964,7 @@ function asinSummary() {
   btn.classList.remove('empty');
   if (picked.length === 1) {
     const c = catalog.find((x) => x.asin === picked[0]);
-    btn.textContent = c ? `${c.asin} · ${c.sku || '(chưa có SKU)'}` : picked[0];
+    btn.textContent = c ? `${c.asin} · ${skuOf(c) || '(chưa có SKU)'}` : picked[0];
   } else {
     btn.textContent = `${picked.length} ASIN · ${picked.slice(0, 2).join(', ')}${picked.length > 2 ? '…' : ''}`;
   }
@@ -920,21 +972,19 @@ function asinSummary() {
 function buildAsinPop() {
   const pop = $('asinPop');
   if (!pop) return;
-  if (!catalog.length) {
-    pop.innerHTML = '<div class="ms-empty">Danh mục trống — nạp ASIN ở tab 📋 Danh mục Tài sản trước</div>';
-    asinSummary(); return;
-  }
+  // Danh mục trống vẫn dựng đủ khung (ô 📋 Dán mã) — để thêm ASIN ngoài Danh mục
   const chosen = new Set([...$('asin').selectedOptions].map((o) => o.value));
   // "Bỏ chọn hết" lên ĐẦU và ghim cứng (cùng khối sticky với ô tìm) — bỏ "Chọn hết đang hiện".
   // "📋 Dán mã": dán cả cột ASIN/SKU từ Excel/Sheet → tick một lượt (khỏi tìm từng mã).
   pop.innerHTML = '<div class="ms-search"><input type="text" id="asinFind" placeholder="Tìm theo Acc, ASIN hoặc SKU…" autocomplete="off"><a id="asinPasteBtn" class="ms-clear" title="Dán nhiều mã ASIN hoặc SKU cùng lúc">📋 Dán mã</a><a id="asinAll" class="ms-clear" title="Chọn mọi ASIN đang hiện (theo ô tìm và ô Account)">Chọn hết</a><a id="asinClear" class="ms-clear">Bỏ chọn hết</a></div>'
-    + '<div class="ms-paste" id="asinPasteBox"><textarea id="asinPasteTxt" placeholder="Dán mã ASIN hoặc SKU — mỗi dòng 1 mã, hoặc cách nhau bằng dấu phẩy / khoảng trắng"></textarea>'
+    + '<div class="ms-paste" id="asinPasteBox"><textarea id="asinPasteTxt" placeholder="Dán mã ASIN hoặc SKU — mỗi dòng 1 mã, hoặc cách nhau bằng dấu phẩy / khoảng trắng.&#10;ASIN chưa có trong Danh mục / SKU khác: mỗi dòng  ASIN SKU  (VD: B0ABCD1234 SKU-001)"></textarea>'
     + '<div class="act"><button type="button" class="btn-sm" id="asinPasteAdd">Chọn các mã này</button><label class="chk" style="margin:0;font-size:12px"><input type="checkbox" id="asinPasteReplace"> Bỏ các ASIN đang chọn trước</label></div>'
     + '<div class="msg" id="asinPasteMsg"></div></div>'
-    + catalog.map((c) => `<label class="ms-opt" data-acc="${esc(c.acc || '')}" data-find="${esc(((c.acc || '') + ' ' + c.asin + ' ' + (c.sku || '') + ' ' + c.type).toLowerCase())}">
+    + catalog.map((c) => `<label class="ms-opt" data-acc="${esc(c.acc || '')}"${c.adhoc ? ' data-adhoc="1"' : ''} data-find="${esc(((c.acc || '') + ' ' + c.asin + ' ' + skuOf(c) + ' ' + c.type).toLowerCase())}">
     <input type="checkbox" value="${c.asin}"${chosen.has(c.asin) ? ' checked' : ''}>
-    <span>${c.acc ? '<b style="color:#2455e6">' + esc(c.acc) + '</b> · ' : ''}<b>${c.asin}</b> · ${c.sku || '(chưa có SKU)'} · ${c.type}</span></label>`).join('')
-    + '<div class="ms-empty" id="asinNone" style="display:none">Không có ASIN nào khớp</div>';
+    <span>${c.acc ? '<b style="color:#2455e6">' + esc(c.acc) + '</b> · ' : ''}<b>${c.asin}</b> · ${esc(skuOf(c)) || '(chưa có SKU)'}${adhoc.sku[c.asin] && !c.adhoc ? ' <span class="adh" title="SKU Danh mục: ' + esc(c.sku || '(trống)') + '">SKU sửa tay</span>' : ''} · ${c.type}</span>${c.adhoc ? `<span class="adh">✍️ ngoài DM</span><a class="rm" data-rm="${c.asin}" title="Bỏ ASIN ngoài danh mục này khỏi danh sách">×</a>` : ''}</label>`).join('')
+    + (catalog.length ? '<div class="ms-empty" id="asinNone" style="display:none">Không có ASIN nào khớp</div>'
+      : '<div class="ms-empty" id="asinNone">Danh mục trống — nạp ASIN ở 📋 Danh mục Tài sản, hoặc bấm <b>📋 Dán mã</b> để điền ASIN ngoài Danh mục (<code>ASIN SKU</code>)</div>');
 
   // Lọc = ẨN dòng, KHÔNG dựng lại danh sách — dựng lại là mất trạng thái đã tick.
   // Lọc theo cả ô tìm lẫn ô Account; ASIN ĐÃ tick vẫn hiện dù khác acc (để thấy mà bỏ).
@@ -945,7 +995,7 @@ function buildAsinPop() {
     let hien = 0;
     pop.querySelectorAll('.ms-opt').forEach((el) => {
       const checked = on.has(el.querySelector('input').value);
-      const hit = (!q || el.dataset.find.includes(q)) && (!acc || el.dataset.acc === acc || checked);
+      const hit = (!q || el.dataset.find.includes(q)) && (!acc || el.dataset.acc === acc || checked || el.dataset.adhoc);
       el.style.display = hit ? '' : 'none';
       if (hit) hien++;
     });
@@ -961,17 +1011,22 @@ function buildAsinPop() {
   };
   $('asinPasteTxt').onkeydown = (e) => { if (e.key === 'Escape') { e.stopPropagation(); $('asinPasteBox').classList.remove('open'); } };
   $('asinPasteAdd').onclick = () => {
-    const r = pickByCodes($('asinPasteTxt').value, $('asinPasteReplace').checked);
+    const txt = $('asinPasteTxt').value, rep = $('asinPasteReplace').checked;
+    const r = pickByCodes(txt, rep);
+    // Có ASIN mới (ngoài DM) hoặc SKU vừa đổi → dựng lại danh sách, mở lại ô dán như cũ
+    buildAsinPop();
+    $('asinPasteBox').classList.add('open'); $('asinPasteTxt').value = txt; $('asinPasteReplace').checked = rep;
     const parts = [];
     if (r.picked.length) parts.push(`Đã chọn <b>${r.picked.length}</b> ASIN`);
-    if (r.noSku.length) parts.push(`<b class="miss">${r.noSku.length} ASIN chưa có SKU nên chưa chọn</b> (${r.noSku.map(esc).join(', ')}) — Product Ad cần SKU, bổ sung ở Danh mục Tài sản`);
-    if (r.miss.length) parts.push(`<b class="miss">${r.miss.length} mã không có trong Danh mục Tài sản</b>: ${r.miss.map(esc).join(', ')}`);
+    if (r.added.length) parts.push(`✍️ <b>${r.added.length} ASIN ngoài Danh mục</b> đã thêm cho lượt này: ${r.added.map(esc).join(', ')}`);
+    if (r.noSku.length) parts.push(`<b class="miss">${r.noSku.length} ASIN chưa có SKU</b> (${r.noSku.map(esc).join(', ')}) — điền ở ô SKU, hoặc dán lại dạng <code>ASIN SKU</code>`);
+    if (r.miss.length) parts.push(`<b class="miss">${r.miss.length} mã không phải ASIN và không khớp SKU nào</b>: ${r.miss.map(esc).join(', ')} — SKU mới thì dán kèm ASIN: <code>ASIN SKU</code>`);
     $('asinPasteMsg').innerHTML = parts.join('<br>') || 'Chưa dán mã nào';
-    pop.querySelectorAll('.ms-opt input[type=checkbox]').forEach((cb) => {
-      cb.checked = [...$('asin').options].some((o) => o.value === cb.value && o.selected);
-    });
-    find.oninput();
+    $('asinFind').oninput();
   };
+  pop.querySelectorAll('[data-rm]').forEach((a) => {
+    a.onclick = (e) => { e.preventDefault(); e.stopPropagation(); removeAdhocAsin(a.dataset.rm); };
+  });
   /* Chọn hết = chọn mọi ASIN ĐANG HIỆN (đã lọc theo ô tìm + ô Account), không phải cả Danh mục.
      ASIN chưa có SKU bỏ qua — Product Ad bắt buộc có SKU. */
   $('asinAll').onclick = () => {
@@ -979,7 +1034,7 @@ function buildAsinPop() {
     const skip = [];
     for (const a of vis) {
       const c = catalog.find((x) => x.asin === a);
-      if (!c || !c.sku) { skip.push(a); continue; }
+      if (!c || !skuOf(c)) { skip.push(a); continue; }
       const o = [...$('asin').options].find((x) => x.value === a);
       if (o) o.selected = true;
     }
@@ -1016,6 +1071,14 @@ async function loadCatalogPick() {
     const d = await (await fetch('/api/catalog')).json();
     catalog = d.products || []; catalogManager = d.manager || '';
   } catch { catalog = []; }
+  // ASIN ngoài DM đã thêm lượt trước: gộp lại; ASIN nay đã vào Danh mục thì thôi coi là ngoài DM
+  if (!BULK) {
+    for (const [a, p] of Object.entries(adhoc.products)) {
+      if (catalog.some((c) => c.asin === a)) delete adhoc.products[a];
+      else catalog.push({ asin: a, sku: '', type: p.type || 'FBA', acc: '', adhoc: true });
+    }
+    saveAdhoc();
+  }
   const sel = $('asin');
   if (!sel) return;
   sel.innerHTML = catalog.map((c) => `<option value="${c.asin}">${c.asin}</option>`).join('');
@@ -1031,9 +1094,9 @@ async function loadCatalogPick() {
       asinSummary();
       return;
     }
-    // SKU luôn bám theo ASIN đang chọn. Nhiều ASIN thì ô này chỉ để NHÌN — mỗi ASIN vẫn ra
-    // một dòng Product Ad với SKU riêng của nó.
-    $('sku').value = ps.length > 1 ? ps.map((p) => p.sku).join(' · ') : (ps[0].sku || '');
+    // SKU luôn bám theo ASIN đang chọn (SKU sửa tay đè SKU Danh mục). Nhiều ASIN thì liệt kê
+    // theo thứ tự, cách nhau " · " — sửa được, mỗi ASIN vẫn ra 1 dòng Product Ad với SKU của nó.
+    fillSkuBox(ps);
     $('category').value = ps[0].category || ''; // {Category} trong tên campaign Auto — từ Danh mục
 
     /* Portfolio LUÔN nhảy theo ASIN vừa chọn, kể cả khi người dùng vừa tự đổi tay — đổi ASIN
@@ -1059,6 +1122,9 @@ async function loadCatalogPick() {
       $('accSel').value = accs[0];
       applyAccFilter();
     }
+    const out = ps.filter((c) => c.adhoc), noSku = ps.filter((c) => !skuOf(c));
+    if (out.length) $('prodMsg').textContent += ` · ✍️ ${out.length} ASIN ngoài Danh mục (chưa có Acc — tự kiểm đúng tài khoản)`;
+    if (noSku.length) $('prodMsg').insertAdjacentHTML('beforeend', ` · <b style="color:#e04545">${noSku.length} ASIN chưa có SKU — điền vào ô SKU</b>`);
     if (accs.length > 1) $('prodMsg').innerHTML = `<b style="color:#e04545">⚠️ Đang chọn ASIN của ${accs.length} acc (${accs.map(esc).join(', ')}) — 1 file bulk chỉ được 1 acc, sẽ không xuất được.</b>`;
     asinSummary();
   };
@@ -1090,7 +1156,7 @@ function renderPfOptions(keepValues = {}) {
       const p = pfDir.find((x) => x.id === cur);
       html += p
         ? `<option value="${esc(cur)}">⚠️ khác acc (${esc(p.acc)}) · ${esc(p.name || '')} · ${esc(cur)}</option>`
-        : `<option value="${esc(cur)}">ID ngoài danh mục · ${esc(cur)}</option>`;
+        : `<option value="${esc(cur)}">✍️ ngoài danh mục · ${adhoc.pfNames[cur] ? esc(adhoc.pfNames[cur]) + ' · ' : ''}${esc(cur)}</option>`;
     }
     sel.innerHTML = html;
     sel.value = cur || '';
@@ -1117,14 +1183,30 @@ function syncPfIds() {
 function enhancePfSel() {
   document.querySelectorAll('select.pfSel').forEach((sel) => {
     if ($(sel.id + 'Id')) return;
-    sel.insertAdjacentHTML('afterend', `<input type="text" id="${sel.id}Id" class="pfId" data-nopersist="1" inputmode="numeric" autocomplete="off" placeholder="hoặc điền Portfolio ID" title="Gõ hoặc dán Portfolio ID (dãy số) — dùng được cả ID chưa có trong Danh mục portfolio">`);
+    sel.insertAdjacentHTML('afterend', `<input type="text" id="${sel.id}Id" class="pfId" data-nopersist="1" autocomplete="off" placeholder="hoặc điền ID · ID | tên" title="Gõ/dán Portfolio ID (dãy số) — dùng được cả ID chưa có trong Danh mục portfolio. Kèm tên cho ID ngoài danh mục: 123456789 | Tên portfolio (tên dùng trong tên campaign nhiều ASIN). Gõ đúng tên portfolio có sẵn cũng được.">`);
     const inp = $(sel.id + 'Id');
     const apply = () => {
       const v = inp.value.trim();
-      if (v && !/^\d{1,20}$/.test(v)) { inp.classList.add('bad'); return; }
+      let id = v, name = '';
+      const m = v.match(/^(\d{1,20})\s*(?:[|·,:\t–-]\s*|\s+)(.+)$/);
+      if (m) { id = m[1]; name = m[2].trim(); }
+      else if (v && !/^\d{1,20}$/.test(v)) {
+        // Gõ TÊN: chỉ nhận khi khớp đúng 1 portfolio (ưu tiên acc đang lọc) — tên mới thì phải kèm ID
+        const acc = accFilter(), lc = v.toLowerCase();
+        const hits = pfDir.filter((p) => String(p.name || '').trim().toLowerCase() === lc);
+        const pick = (acc && hits.filter((p) => p.acc === acc).length === 1) ? hits.find((p) => p.acc === acc) : (hits.length === 1 ? hits[0] : null);
+        if (!pick) {
+          inp.classList.add('bad');
+          inp.title = hits.length > 1 ? `Có ${hits.length} portfolio trùng tên này (khác acc) — chọn acc hoặc điền ID` : 'Không có portfolio tên này — portfolio ngoài danh sách thì điền ID (dãy số), kèm tên: 123456789 | Tên';
+          return;
+        }
+        id = pick.id;
+      }
       inp.classList.remove('bad');
-      if (v === sel.value) return;
-      setPfValue(sel, v);
+      if (name && !pfDir.some((p) => p.id === id)) { adhoc.pfNames[id] = name; saveAdhoc(); }
+      if (id === sel.value && !name) { inp.value = id; return; }
+      if (name) renderPfOptions({ [sel.id]: id }); // vẽ lại để nhãn option có tên mới
+      setPfValue(sel, id);
       sel.dispatchEvent(new Event('change', { bubbles: true }));
       persistForm();
     };
@@ -1175,16 +1257,39 @@ $('asin').addEventListener('change', () => {
     persistForm(); previewNames();
   }
 });
+/* Ô SKU sửa được: 1 ASIN → SKU của nó; nhiều ASIN → các SKU theo đúng thứ tự, cách nhau
+   " · " / dấu phẩy. Ô trống ở vị trí nào = về SKU Danh mục của ASIN đó. Chỉ lưu cho lượt này
+   (adhoc.sku), KHÔNG sửa Danh mục. (Bỏ luồng cũ "gõ SKU → chọn ASIN theo hồ sơ": nay ô SKU là để sửa.) */
+const SKU_SPLIT = /\s*[·,;|\t]\s*/;
+function fillSkuBox(ps) {
+  ps = ps || [...$('asin').selectedOptions].map((o) => catalog.find((c) => c.asin === o.value)).filter(Boolean);
+  $('sku').value = ps.length > 1 ? ps.map(skuOf).join(' · ') : skuOf(ps[0]);
+  $('sku').classList.toggle('bad', ps.some((c) => !skuOf(c)));
+  $('sku').placeholder = ps.length > 1 ? `${ps.length} SKU cách nhau bằng ·` : 'tự điền theo ASIN · sửa được';
+}
 $('sku').addEventListener('change', () => {
-  const s = $('sku').value.trim();
-  const hit = Object.entries(settingsCache.products || {}).find(([, p]) => p.sku === s);
-  if (hit) {
-    $('asin').value = hit[0];
-    if (hit[1].category) $('category').value = hit[1].category;
-    if (hit[1].manager) $('manager').value = hit[1].manager;
-    $('infoMsg').textContent = `📂 Đã nạp hồ sơ sản phẩm từ SKU ${s}`;
-    persistForm(); previewNames();
+  if (BULK) return;
+  const ps = [...$('asin').selectedOptions].map((o) => catalog.find((c) => c.asin === o.value)).filter(Boolean);
+  if (!ps.length) return;
+  const raw = $('sku').value.trim();
+  const vals = ps.length === 1 ? [raw] : raw.split(SKU_SPLIT);
+  if (ps.length > 1 && vals.length !== ps.length) {
+    $('sku').classList.add('bad');
+    $('prodMsg').innerHTML = `<b style="color:#e04545">Đang chọn ${ps.length} ASIN nhưng ô SKU có ${vals.length} mã — điền đủ ${ps.length} SKU theo thứ tự ASIN, cách nhau bằng · hoặc dấu phẩy.</b>`;
+    return;
   }
+  ps.forEach((c, i) => {
+    const s = (vals[i] || '').trim();
+    if (!s || s === (c.sku || '')) delete adhoc.sku[c.asin]; else adhoc.sku[c.asin] = s;
+  });
+  saveAdhoc();
+  fillSkuBox(ps);
+  buildAsinPop(); asinSummary();
+  const edited = ps.filter((c) => adhoc.sku[c.asin]);
+  $('prodMsg').textContent = edited.length
+    ? `✏️ SKU sửa tay cho lượt này: ${edited.map((c) => c.asin + ' → ' + adhoc.sku[c.asin]).join(' · ')} (Danh mục không đổi)`
+    : 'SKU theo Danh mục';
+  persistForm(); previewNames();
 });
 $('btnSaveInfo').onclick = async () => {
   const body = {};
@@ -1388,6 +1493,8 @@ function buildPayload() {
       products: pickedProducts(),
       type: (pickedProducts()[0] || {}).type || 'FBA',
       category: $('category').value.trim(), startDate: $('startDate').value, manager: $('manager').value.trim() },
+    // tên của Portfolio ID ngoài danh mục (server gộp, tên trong Danh mục được ưu tiên)
+    portfolioNames: { ...adhoc.pfNames },
     portfolios: { global: $('pfGlobal').value.trim(), exact: $('pfExact').value.trim(),
       phrase: $('pfPhrase').value.trim(), broad: $('pfBroad').value.trim(),
       pt: $('pfPt').value.trim(), ptGroup: $('pfPtG').value.trim(), auto: $('pfAuto').value.trim(), sdPt: $('pfSdPt').value.trim(), sdPtG: $('pfSdPtG').value.trim(), sdRem: $('pfSdRem').value.trim(), sbKw: $('pfSbKw').value.trim(), sbPt: $('pfSbPt').value.trim() },
@@ -1529,6 +1636,13 @@ const filterKind = (f) => (FILTER_FIELDS.find(x => x[0] === f) || [])[2] || 'tex
 $('btnPreview').onclick = async () => {
   $('exportMsg').textContent = '';
   if (BULK) return runBulk();
+  // Product Ad bắt buộc có SKU — ASIN ngoài Danh mục / chưa có SKU phải điền trước
+  const noSku = pickedProducts().filter((p) => !p.sku).map((p) => p.asin);
+  if (noSku.length) {
+    $('exportMsg').className = 'msg err';
+    $('exportMsg').textContent = `❌ ${noSku.length} ASIN chưa có SKU (${noSku.join(', ')}) — điền ở ô SKU mục 1 rồi tạo lại`;
+    return;
+  }
   const kwFix = cleanKeywordBox();
   try {
     const res = await fetch('/api/launch/preview', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(buildPayload()) });

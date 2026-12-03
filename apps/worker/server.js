@@ -24,7 +24,7 @@ import { als, runAsUser, userDataDir } from "./src/db/user-context.js";
 import { keepUserCtx } from "./src/upload-ctx.js"; // multer làm rơi phân vùng user với file lớn — xem file
 
 dotenv.config();
-export const APP_VERSION = "0.53.8"; // tăng mỗi lần sửa API — UI đối chiếu để cảnh báo quên restart
+export const APP_VERSION = "0.53.9"; // tăng mỗi lần sửa API — UI đối chiếu để cảnh báo quên restart
 
 // RUN_MODE:
 // - "local" (mặc định): bấm Kiểm tra là scrape NGAY trên máy này (dùng 1 người, chạy local)
@@ -412,7 +412,12 @@ async function executeCheck({ asin, keywords, maxPages, checkVariants, saveSnaps
 function withPortfolioNames(body) {
   const names = {};
   for (const p of store.listPortfolioDir()) names[p.id] = p.name;
-  return { ...(body || {}), portfolioNames: names };
+  // Tên của Portfolio ID ngoài danh mục do trang gửi kèm — tên trong Danh mục luôn được ưu tiên
+  const extra = {};
+  for (const [id, n] of Object.entries(body?.portfolioNames || {})) {
+    if (/^\d{1,20}$/.test(id) && !names[id]) extra[id] = String(n || "").trim().slice(0, 255);
+  }
+  return { ...(body || {}), portfolioNames: { ...extra, ...names } };
 }
 
 /* Chuẩn hóa payload check thành job cho agent (kèm zip cấu hình của server) */
