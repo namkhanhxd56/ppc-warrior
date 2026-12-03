@@ -257,16 +257,21 @@ export function etlBulk(buffer, filename) {
    (cột "State") nên dataset import từ trước cũng có, khỏi import lại. SB/SD có ID riêng → khoá kèm ad.
    pst = State của campaign cha, agst = State của ad group cha ("" = không có / không tìm thấy). */
 export function stampParentStates(ds) {
-  const camp = new Map(), ag = new Map();
+  const camp = new Map(), ag = new Map(), agName = new Map();
   const key = (r, id) => (r.ad || "SP") + ":" + id;
   for (const r of ds.records || []) {
     if (r.e === "Campaign") camp.set(key(r, r.cid), r.st);
-    else if (r.e === "Ad Group") ag.set(key(r, r.cid + "|" + r.agid), r.st);
+    else if (r.e === "Ad Group") { ag.set(key(r, r.cid + "|" + r.agid), r.st); agName.set(key(r, r.cid + "|" + r.agid), r.agname || ""); }
   }
   for (const r of ds.records || []) {
     if (r.e === "Campaign") continue;
     r.pst = camp.get(key(r, r.cid)) || r.cst || "";
-    if (r.e !== "Ad Group" && r.agid) r.agst = ag.get(key(r, r.cid + "|" + r.agid)) || "";
+    if (r.e !== "Ad Group" && r.agid) {
+      r.agst = ag.get(key(r, r.cid + "|" + r.agid)) || "";
+      // Tên ad group cha HIỆN TẠI (03/12/2026) — cột Name của dòng Keyword / Product Targeting hiển thị (chỉ đọc).
+      // Lấy từ dòng Ad Group (đã áp đổi tên sau apply-edits); thiếu thì dùng cột Informational của chính dòng.
+      r.pagname = agName.get(key(r, r.cid + "|" + r.agid)) || r.agname || "";
+    }
   }
 }
 
@@ -580,6 +585,11 @@ export function groupTerms(terms, q = {}) {
     cpc: g.clk > 0 ? r2(g.sp / g.clk) : 0,
     children: g.children.sort((a, b) => b.sp - a.sp)
   }));
+
+  // Filter chip theo CHỈ SỐ của search term (03/12/2026) — xét số TỔNG của term với ASIN đó (dòng ▸),
+  // không phải từng ad group. Lọc TRƯỚC khi tính tổng ASIN / tổng tập lọc để số tổng khớp bảng.
+  const termChips = (f.chips || []).filter((c) => c && c.lvl === "term");
+  if (termChips.length) groups = groups.filter((g) => termChips.every((c) => chipMatch(g, c)));
 
   // Tổng theo ASIN (dòng header ASIN đứng đầu mỗi cụm)
   const at = {};

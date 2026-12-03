@@ -47,6 +47,7 @@
   .camp-row { background:#eef4ff; } .camp-row b { color:#1b3a86; }
   tr.grp-start td { border-top:2px solid #97a9cf; } /* vạch tách campaign */
   td.mut { color:#aab3c2; }
+  td.agn { max-width:230px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-style:italic; cursor:default; }
   tr.asin-head td { background:#e6ecfa; border-top:2px solid #8aa0d8; font-size:12.5px; }
   tr.asin-head b { color:#12306e; }
   tr.tgroup { background:#f3f6fb; } tr.tgroup b { color:#1b2330; }
@@ -345,7 +346,7 @@ function makeResizable(tableId) {
   });
 }
 
-const UI_VERSION = '0.53.7';
+const UI_VERSION = '0.53.8';
 /* ===== THANH TIẾN ĐỘ QUÉT RANKING (dùng chung mọi trang) =====
    Lượt quét sống ở HÀNG ĐỢI trên server, không phải ở tab nào. Trước đây chuyển sang trang
    này là mất dấu — tệ hơn, bản cũ còn làm CHẾT luôn lượt quét vì vòng lặp điều phối nằm ở
@@ -642,7 +643,7 @@ function appendBatch(r) {
 async function refresh() {
   const plainMode = tab === 'rules' || tab === 'changes'; // 2 tab không dùng bảng dữ liệu bulk
   $('filterBar').style.display = plainMode ? 'none' : '';
-  $('chipCtl').style.display = tab === 'terms' ? 'none' : 'contents'; // filter chip chỉ áp cho Campaigns & Targets
+  $('chipCtl').style.display = 'contents'; // Campaigns & Targets: chip campaign/ad group/target · Search Terms: chip chỉ số term
   $('entBar').style.display = plainMode || tab === 'terms' ? 'none' : '';
   $('actionBar').style.display = plainMode ? 'none' : '';
   $('pgnBar').style.display = plainMode ? 'none' : '';
@@ -770,6 +771,11 @@ function buildTargetRow(x) {
   if (x.e === 'Campaign') nameCell = txtCell('name', x.name, 230);
   else if (x.e === 'Ad Group') nameCell = txtCell('agname', x.agname, 200);
   else if (x.e === 'Product Ad') { const asin = x.asin || ((x.name || '').match(/B0[A-Z0-9]{8}/) || [''])[0]; nameCell = `<td class="mut" title="${esc(x.name)}">${esc(asin || (x.ad ? x.sku : '')) || '—'}</td>`; }
+  else if (x.e === 'Keyword' || x.e === 'Product Targeting') {
+    // Tên ad group cha — chỉ để nhìn (mờ, không sửa); đổi tên ad group ở chính dòng Ad Group
+    const agn = x.pagname || x.agname || '';
+    nameCell = `<td class="mut agn" title="Ad group: ${esc(agn)} — đổi tên ở dòng Ad Group">${esc(agn) || '—'}</td>`;
+  }
   else nameCell = EMPTY;
   let targeting = '', tTitle = '';
   if (x.e === 'Campaign') { targeting = x.tt ? `<span class="hint">${esc(x.tt)}</span>` : ''; tTitle = x.tt || ''; }
@@ -1405,6 +1411,7 @@ window.exportProps = async () => {
 /* ===== Tab / filter / phân trang ===== */
 function setTab(t) {
   tab = t; page = 1; sel.clear(); updateSelInfo();
+  swapChips(t); // Search Terms có bộ chip chỉ số riêng
   for (const [id, name] of [['tabTargets', 'targets'], ['tabTerms', 'terms'], ['tabChanges', 'changes'], ['tabRules', 'rules']]) {
     $(id).classList.toggle('active', name === t);
   }
@@ -1465,16 +1472,39 @@ const FILTER_GROUPS = [
     NF('bid', 'Target bid', '$'), MF.roas, MF.cr, MF.imp, MF.clk, MF.ctr, MF.sp, MF.cpc, MF.or, MF.sa, MF.acos,
     { f: 'edited', label: 'Đã sửa (đang chờ + đã xuất 7 ngày)', kind: 'edited' }] }
 ];
+/* Tab 🔍 Search Terms (03/12/2026): filter theo CHỈ SỐ của search term — số TỔNG của term với ASIN (dòng ▸).
+   Bộ chip RIÊNG của tab (không lẫn với chip Campaigns & Targets), lưu riêng localStorage. */
+const TERM_GROUPS = [
+  { lvl: 'term', title: 'Search term', hint: 'số tổng của term với ASIN (dòng ▸)', items: [
+    MF.imp, MF.clk, MF.ctr, MF.cpc, MF.sp, MF.or, MF.sa, MF.acos, MF.roas, MF.cr,
+    NF('count', 'Số ad group có term', '')] }
+];
+const curGroups = () => tab === 'terms' ? TERM_GROUPS : FILTER_GROUPS;
 // Chip số: 1 điều kiện bắt buộc (op, v) + 1 điều kiện phụ tuỳ chọn (op2, v2), AND với nhau
 // → "ACoS > 30% và < 60%". Chip cũ dạng "between" (đã lưu localStorage) đổi sang ≥ … và ≤ ….
 const OPS = [['gt', '>'], ['gte', '≥'], ['lt', '<'], ['lte', '≤'], ['eq', '=']];
 const opLb = (op) => (OPS.find(o => o[0] === op) || [op, op])[1];
-let chips = [];
-try { chips = JSON.parse(localStorage.getItem('ppcw_adj_chips') || '[]'); if (!Array.isArray(chips)) chips = []; } catch { chips = []; }
-const saveChips = () => { try { localStorage.setItem('ppcw_adj_chips', JSON.stringify(chips)); } catch {} };
-const grpOf = (lvl) => FILTER_GROUPS.find(g => g.lvl === lvl);
+/* Mỗi tab 1 bộ chip: `chips` luôn là bộ của tab đang mở — setTab() cất bộ cũ, lấy bộ của tab mới (swapChips). */
+const CHIP_KEY = { targets: 'ppcw_adj_chips', terms: 'ppcw_adj_chips_terms' };
+const ALL_GROUPS = () => [...FILTER_GROUPS, ...TERM_GROUPS];
+const grpOf = (lvl) => ALL_GROUPS().find(g => g.lvl === lvl);
 const defOf = (c) => grpOf(c.lvl)?.items.find(i => i.f === c.f);
-chips = chips.filter(defOf).map(c => c.op === 'between' ? { ...c, op: 'gte', op2: 'lte' } : c);
+const loadChipsFor = (t) => {
+  let a = [];
+  try { a = JSON.parse(localStorage.getItem(CHIP_KEY[t]) || '[]'); if (!Array.isArray(a)) a = []; } catch { a = []; }
+  const okLvl = new Set((t === 'terms' ? TERM_GROUPS : FILTER_GROUPS).map(g => g.lvl));
+  return a.filter(c => okLvl.has(c.lvl) && defOf(c)).map(c => c.op === 'between' ? { ...c, op: 'gte', op2: 'lte' } : c);
+};
+const chipsBy = { targets: loadChipsFor('targets'), terms: loadChipsFor('terms') };
+let chipsTab = 'targets';
+let chips = chipsBy.targets;
+const saveChips = () => { chipsBy[chipsTab] = chips; try { localStorage.setItem(CHIP_KEY[chipsTab], JSON.stringify(chips)); } catch {} };
+function swapChips(t) {
+  const want = t === 'terms' ? 'terms' : 'targets';
+  if (want === chipsTab) return;
+  chipsBy[chipsTab] = chips; chipsTab = want; chips = chipsBy[want];
+  closeFPop(); renderChips();
+}
 const fmtUnit = (d, x) => d.unit === '$' ? '$' + x : d.unit === '%' ? x + '%' : d.unit === 'x' ? x + 'x' : String(x);
 function chipText(c) {
   const d = defOf(c); let val;
@@ -1503,7 +1533,7 @@ function fitFPop() {
   if (over > 0) el.style.left = -Math.min(over, r.left - 8) + 'px';
 }
 function openFilterMenu() {
-  $('fPop').innerHTML = FILTER_GROUPS.map(g => `<div class="fm-grp">${g.title} <span>— ${g.hint}</span></div>` +
+  $('fPop').innerHTML = curGroups().map(g => `<div class="fm-grp">${g.title} <span>— ${g.hint}</span></div>` +
     g.items.map(it => `<div class="fm-it ${chips.some(c => c.lvl === g.lvl && c.f === it.f) ? 'on' : ''}" onclick="openChipEditor('${g.lvl}','${it.f}')">${esc(it.label)}</div>`).join('')).join('');
   $('fPop').style.display = 'block'; fitFPop();
 }
