@@ -242,7 +242,7 @@ const numOrNull = (v) => { const s = String(v ?? '').trim(); if (!s) return null
 const svNum = (v) => { const s = String(v ?? '').trim(); if (!s) return null; const n = parseFloat(s.replace(/[^0-9.\-]/g, '')); return isNaN(n) ? null : n; };
 const fmtSv = (n) => n == null ? '' : Number(n).toLocaleString('en-US');
 
-const UI_VERSION = '0.53.5';
+const UI_VERSION = '0.53.7';
 (async () => {
   try { const v = (await (await fetch('/api/version')).json()).version; if (v !== UI_VERSION) throw new Error(v); }
   catch (e) { $('verWarn').style.display = 'block'; $('verWarn').textContent = `⚠️ Server phiên bản cũ (${e.message}) — hãy restart (npm start).`; }
@@ -782,7 +782,9 @@ $('kBody').addEventListener('change', (e) => {
     setAnchor(visKw.indexOf(k.kw)); syncTicks(); markCursor(); // không vẽ lại cả bảng → giữ focus cho phím mũi tên
     return;
   }
-  if (e.target.classList.contains('kg')) { k.group = e.target.value; setDirty(true); renderAll(); return; }
+  // Đổi group làm đổi bid/+n hiển thị → phải vẽ lại, nhưng vẽ SAU khi Tab/click chuyển ô xong (vẽ ngay
+  // trong 'change' thì ô kế tiếp bị xoá khỏi DOM → mất focus); renderKw giữ cuộn + ô đang focus qua keepUi.
+  if (e.target.classList.contains('kg')) { k.group = e.target.value; setDirty(true); setTimeout(renderAll, 0); return; }
   if (e.target.classList.contains('kb')) {   // cập nhật TẠI CHỖ — vẽ lại cả bảng làm mất ô vừa Tab tới
     k.bid = numOrNull(e.target.value); setDirty(true);
     e.target.value = k.bid ?? ''; e.target.classList.toggle('manual', k.bid != null);

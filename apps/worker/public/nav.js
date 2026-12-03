@@ -9,11 +9,24 @@
    Giữ lại: vị trí cuộn của vùng + mọi khung cuộn bao ngoài + trang; <details> đang xổ (theo data-key,
    không có thì theo thứ tự); ô đang focus (theo id, hoặc theo dòng data-k/data-kw/data-key + class) + con trỏ.
    Dùng: keepUi($('bvKws'), () => { $('bvKws').innerHTML = html; }). Trang gọi qua (window.keepUi || ((e, f) => f())). */
+/* 03/12/2026 — bổ sung sau lỗi "sửa tên portfolio → bảng nhảy lên đầu, Tab mất ô kế tiếp":
+   (1) giữ cả khung cuộn NẰM BÊN TRONG vùng vẽ lại (VD .scroll max-height của bảng con) — trước chỉ giữ
+       khung bao ngoài; (2) tìm lại ô focus theo data-f (tên trường, ổn định) trước, rồi mới theo class —
+       class hay đổi sau khi sửa (thêm "edited") nên trước đây không khớp; (3) keepUi.soon(): vẽ lại SAU
+       khi trình duyệt chuyển focus xong — gọi từ handler "change" mà vẽ ngay thì Tab nhảy vào ô đã bị xoá. */
 window.keepUi = function (el, render) {
   if (!el) return render();
   const scrollers = [];
   for (let p = el; p && p !== document.body && p !== document.documentElement; p = p.parentElement)
-    if (p.scrollHeight > p.clientHeight) scrollers.push([p, p.scrollTop]);
+    if (p.scrollHeight > p.clientHeight || p.scrollWidth > p.clientWidth) scrollers.push([p, p.scrollTop, p.scrollLeft]);
+  // Khung cuộn bên trong: nhận lại theo id / data-key, không có thì theo thứ tự trong các phần tử cùng tag+class
+  const sigOf = (n) => n.id ? "#" + n.id : n.dataset.key ? "k:" + n.dataset.key : n.tagName + "." + [...n.classList].sort().join(".");
+  const inner = new Map();
+  const counts = new Map();
+  for (const n of el.querySelectorAll("*")) {
+    const sig = sigOf(n), i = counts.get(sig) || 0; counts.set(sig, i + 1);
+    if (n.scrollTop || n.scrollLeft) inner.set(sig + "@" + i, [n.scrollTop, n.scrollLeft]);
+  }
   const winY = window.scrollY, winX = window.scrollX;
   const keyOf = (d, i) => (d.dataset.key ? "k:" + d.dataset.key : "i:" + i);
   const open = new Map([...el.querySelectorAll("details")].map((d, i) => [keyOf(d, i), d.open]));
@@ -24,21 +37,44 @@ window.keepUi = function (el, render) {
     const rowSel = row ? ["data-k", "data-kw", "data-key"].filter((n) => row.hasAttribute(n))
       .map((n) => `[${n}="${CSS.escape(row.getAttribute(n))}"]`).join("") : "";
     let s = null, e = null; try { s = a.selectionStart; e = a.selectionEnd; } catch {}
-    foc = { id: a.id, tag: a.tagName.toLowerCase(), cls: [...a.classList].map((c) => "." + CSS.escape(c)).join(""), rowSel, s, e };
+    const cls = [...a.classList].filter((c) => !/^(edited|bad|manual|active|on)$/.test(c)).map((c) => "." + CSS.escape(c)).join("");
+    foc = { id: a.id, tag: a.tagName.toLowerCase(), f: a.dataset.f || a.dataset.field || "", cls, rowSel, s, e };
   }
   const out = render();
   [...el.querySelectorAll("details")].forEach((d, i) => { const k = keyOf(d, i); if (open.has(k)) d.open = open.get(k); });
-  for (const [p, t] of scrollers) p.scrollTop = t;
+  if (inner.size) {
+    const c2 = new Map();
+    for (const n of el.querySelectorAll("*")) {
+      const sig = sigOf(n), i = c2.get(sig) || 0; c2.set(sig, i + 1);
+      const v = inner.get(sig + "@" + i);
+      if (v) { n.scrollTop = v[0]; n.scrollLeft = v[1]; }
+    }
+  }
+  for (const [p, t, l] of scrollers) { p.scrollTop = t; p.scrollLeft = l; }
   if (window.scrollY !== winY || window.scrollX !== winX) window.scrollTo(winX, winY);
   if (foc) {
     let t = foc.id ? document.getElementById(foc.id) : null;
-    if (!t && foc.rowSel) { const row = el.querySelector(foc.rowSel); if (row) t = row.querySelector(foc.tag + foc.cls); }
+    if (!t && foc.rowSel) {
+      const row = el.querySelector(foc.rowSel);
+      if (row) t = (foc.f && (row.querySelector(`${foc.tag}[data-f="${CSS.escape(foc.f)}"]`) || row.querySelector(`${foc.tag}[data-field="${CSS.escape(foc.f)}"]`)))
+        || (foc.cls && row.querySelector(foc.tag + foc.cls)) || null;
+    }
     if (t && el.contains(t)) {
       t.focus({ preventScroll: true });
       if (foc.s != null) try { t.setSelectionRange(foc.s, foc.e); } catch {}
     }
   }
   return out;
+};
+/** Vẽ lại ở lượt sau (sau khi Tab/click đã chuyển focus xong) — dùng trong handler change/blur.
+    Gọi nhiều lần trước khi kịp chạy thì chỉ vẽ 1 lần với hàm render mới nhất. */
+const keepUiPending = new Map();
+window.keepUi.soon = function (el, render) {
+  if (!el) return;
+  const had = keepUiPending.has(el);
+  keepUiPending.set(el, render);
+  if (had) return;
+  setTimeout(() => { const r = keepUiPending.get(el); keepUiPending.delete(el); if (r) window.keepUi(el, r); }, 0);
 };
 
 (function () {

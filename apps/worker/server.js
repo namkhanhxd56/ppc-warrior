@@ -24,7 +24,7 @@ import { als, runAsUser, userDataDir } from "./src/db/user-context.js";
 import { keepUserCtx } from "./src/upload-ctx.js"; // multer làm rơi phân vùng user với file lớn — xem file
 
 dotenv.config();
-export const APP_VERSION = "0.53.5"; // tăng mỗi lần sửa API — UI đối chiếu để cảnh báo quên restart
+export const APP_VERSION = "0.53.7"; // tăng mỗi lần sửa API — UI đối chiếu để cảnh báo quên restart
 
 // RUN_MODE:
 // - "local" (mặc định): bấm Kiểm tra là scrape NGAY trên máy này (dùng 1 người, chạy local)
@@ -1896,8 +1896,10 @@ function buildPortfolioBudgetRows(ds, pfBudgets) {
   const pfMap = new Map((ds.portfolios || []).map((p) => [p.pfid, p]));
   // Giờ Los Angeles (Amazon Ads US) — UTC lệch sang ngày hôm sau từ 16-17h chiều LA
   const today = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Los_Angeles", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date()).replace(/-/g, "");
-  /* ĐỔI TÊN (03/12/2026): b.newName = tên mới (trống = giữ tên). b.bud === false = CHỈ đổi tên → để
-     TRỐNG mọi cột budget (Update chỉ đổi cột có giá trị) — tránh ghi lại Start Date cũ đã qua.
+  /* ĐỔI TÊN (03/12/2026): b.newName = tên mới (trống = giữ tên). b.bud === false = KHÔNG đổi budget.
+     SỬA 03/12: dòng chỉ đổi tên từng để TRỐNG cột budget → Amazon đọc Budget Policy trống là "No Cap" →
+     portfolio MẤT CAP. Nay ghi lại NGUYÊN budget hiện tại (số tiền, policy, Start/End Date như file tải về)
+     — đúng cách Amazon tự xuất sheet Portfolios, chỉ cột tên là khác.
      Tên portfolio phải duy nhất trong tài khoản → chặn trùng với portfolio khác / trùng nhau trong lô. */
   const nameTaken = new Map((ds.portfolios || []).map((p) => [String(p.name || "").trim().toLowerCase(), p.pfid]));
   const newNames = new Set();
@@ -1914,7 +1916,13 @@ function buildPortfolioBudgetRows(ds, pfBudgets) {
     }
     const nameOut = newName || cur.name;
     if (b.bud === false) {
-      return { Product: "Portfolios", Entity: "Portfolio", Operation: "Update", "Portfolio ID": pfid, "Portfolio Name": nameOut };
+      const keepCap = cur.amount != null && cur.amount > 0 && cur.policy !== "No Cap";
+      return {
+        Product: "Portfolios", Entity: "Portfolio", Operation: "Update", "Portfolio ID": pfid, "Portfolio Name": nameOut,
+        "Budget Amount": keepCap ? cur.amount : undefined, "Budget Currency Code": cur.cur || "USD",
+        "Budget Policy": keepCap ? (cur.policy || "Date Range") : "No Cap",
+        "Budget Start Date": keepCap && cur.start ? cur.start : undefined, "Budget End Date": keepCap && cur.end ? cur.end : undefined
+      };
     }
     const n = b.amount === null || b.amount === "" || b.amount === undefined ? 0 : Number(b.amount);
     if (!isFinite(n) || n < 0 || n > 1e6) throw new Error(`Budget không hợp lệ cho portfolio "${cur.name}": ${b.amount}`);
