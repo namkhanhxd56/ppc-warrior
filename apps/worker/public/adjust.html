@@ -24,6 +24,12 @@
   .btn-primary { background:var(--b); color:#fff; }
   .btn-ok { background:var(--ok); color:#fff; }
   .btn-sm { padding:5px 12px; font-size:12px; background:#eef1f7; }
+  /* Bulk State: 2 nút riêng — Enable xanh lá, Pause đỏ */
+  .btn-sm.bk-st { color:#fff; font-weight:600; border:none; }
+  .btn-sm.bk-st.on { background:#1e9e5a; }
+  .btn-sm.bk-st.on:hover { background:#17824a; }
+  .btn-sm.bk-st.off { background:#d93838; }
+  .btn-sm.bk-st.off:hover { background:#b92b2b; }
   table { border-collapse:collapse; width:100%; font-size:12px; }
   th, td { border:1px solid #e3e8f0; padding:4px 7px; text-align:left; white-space:nowrap; }
   .selBadge { display:inline-flex; align-items:center; gap:4px; padding:3px 11px; border-radius:14px; background:#eef1f7; color:#667; font-size:12.5px; font-weight:700; white-space:nowrap; font-variant-numeric:tabular-nums; }
@@ -346,7 +352,7 @@ function makeResizable(tableId) {
   });
 }
 
-const UI_VERSION = '0.54.0';
+const UI_VERSION = '0.54.1';
 /* ===== THANH TIẾN ĐỘ QUÉT RANKING (dùng chung mọi trang) =====
    Lượt quét sống ở HÀNG ĐỢI trên server, không phải ở tab nào. Trước đây chuyển sang trang
    này là mất dấu — tệ hơn, bản cũ còn làm CHẾT luôn lượt quét vì vòng lặp điều phối nằm ở
@@ -756,14 +762,14 @@ function renderTargetsInit() {
       <option value="pctUp">Tăng (+%)</option><option value="pctDown">Giảm (−%)</option>
     </select>
     <input type="text" inputmode="decimal" id="bkVal" placeholder="giá trị" style="width:80px">
-    <select id="bkState" style="max-width:150px;display:none">
-      <option value="enabled">▶ Enable (enabled)</option>
-      <option value="paused">⏸ Pause (paused)</option>
-    </select>
-    <button class="btn-sm" onclick="applyBulkAdjust()">Áp dụng</button>
+    <span id="bkStateBtns" style="display:none;gap:6px">
+      <button class="btn-sm bk-st on" onclick="applyBulkAdjust('enabled')" title="Bật (enabled) mọi dòng đã tick">▶ Enable</button>
+      <button class="btn-sm bk-st off" onclick="applyBulkAdjust('paused')" title="Tạm dừng (paused) mọi dòng đã tick">⏸ Pause</button>
+    </span>
+    <button class="btn-sm" id="bkApply" onclick="applyBulkAdjust()">Áp dụng</button>
     <button class="btn-sm" id="bkUndo" onclick="undoBulk()" ${bulkUndo.length ? '' : 'disabled'} title="Hoàn tác lần bulk gần nhất">↩ Undo</button>
     <label class="chk" style="margin:0 0 0 4px;white-space:nowrap" title="Ẩn các dòng đã có thay đổi đang chờ để tập trung vào dòng chưa chỉnh"><input type="checkbox" id="bkHideEdited" ${hideEdited ? 'checked' : ''} onchange="toggleHideEdited(this.checked)"> 🙈 Ẩn dòng đã chỉnh</label>
-    <span class="hint">Bid/Budget: Đặt / ±$ / ±% · State: chọn Enable / Pause rồi Áp dụng · áp cho các dòng đã tick</span>`;
+    <span class="hint">Bid/Budget: Đặt / ±$ / ±% · State: bấm thẳng ▶ Enable / ⏸ Pause · áp cho các dòng đã tick</span>`;
   bkFieldChanged();
   $('tableArea').innerHTML = `<table id="tblTargets"><thead><tr>
     <th style="width:28px"><input type="checkbox" onchange="tickAll(this.checked)"></th>
@@ -987,15 +993,17 @@ function syncEditedCells() {
   updateParentDim();
 }
 window.undoBulk = () => { if (!bulkUndo.length) return; edits = bulkUndo.pop(); renderChanges(); syncEditedCells(); };
-// State không có "mode" (±$/±%) — đổi field sang State thì giấu mode + ô giá trị, hiện dropdown Enable/Pause.
+// State không có "mode" (±$/±%) — đổi field sang State thì giấu mode + ô giá trị + nút Áp dụng,
+// hiện 2 nút riêng: ▶ Enable (xanh) / ⏸ Pause (đỏ) — bấm là áp luôn cho các dòng đã tick.
 window.bkFieldChanged = () => {
   const isSt = $('bkField') && $('bkField').value === 'st';
   if ($('bkMode')) $('bkMode').style.display = isSt ? 'none' : '';
   if ($('bkVal')) $('bkVal').style.display = isSt ? 'none' : '';
-  if ($('bkState')) $('bkState').style.display = isSt ? '' : 'none';
+  if ($('bkApply')) $('bkApply').style.display = isSt ? 'none' : '';
+  if ($('bkStateBtns')) $('bkStateBtns').style.display = isSt ? 'inline-flex' : 'none';
 };
-window.applyBulkAdjust = () => {
-  const field = $('bkField').value, mode = $('bkMode').value;
+window.applyBulkAdjust = (stateVal) => {
+  const field = stateVal ? 'st' : $('bkField').value, mode = $('bkMode').value;
   const raw = parseFloat($('bkVal').value.replace(',', '.'));
   const targets = lastRows.filter(x => sel.has(x.k));
   if (!targets.length) { alertBox('Chưa tick dòng nào.', 'Bulk edit'); return; }
@@ -1009,7 +1017,7 @@ window.applyBulkAdjust = () => {
     else { old = x.st; applicable = x.e !== 'Bidding Adjustment'; }
     if (!applicable) continue;
     let value;
-    if (field === 'st') value = $('bkState').value === 'enabled' ? 'enabled' : 'paused';
+    if (field === 'st') value = stateVal === 'enabled' ? 'enabled' : 'paused';
     else if (mode === 'set') value = raw;
     else if (mode === 'pctUp') value = Math.round(old * (1 + raw / 100) * 100) / 100;
     else if (mode === 'pctDown') value = Math.round(old * (1 - raw / 100) * 100) / 100;
