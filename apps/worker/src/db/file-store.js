@@ -778,6 +778,36 @@ export function saveCatalog(rows) {
   return listCatalog();
 }
 
+/** THÊM / CẬP NHẬT vài ASIN vào danh mục mà KHÔNG đụng các ASIN khác.
+ *  Dùng cho nút "💾 Lưu vào Danh mục" ở Tạo Campaign / Bulk Create: ở đó người dùng chỉ cầm
+ *  vài mã vừa gõ tay, gửi nguyên bảng như saveCatalog() là xoá sạch phần còn lại của danh mục.
+ *  Trường nào không gửi (hoặc gửi rỗng) thì giữ nguyên giá trị cũ của ASIN đó. */
+export function upsertCatalog(rows) {
+  ensureDirs();
+  const s = getLaunchSettings();
+  const products = { ...(s.products || {}) };
+  const done = [];
+  for (const r of Array.isArray(rows) ? rows : []) {
+    const asin = String(r?.asin || "").trim().toUpperCase();
+    if (!/^[A-Z0-9]{10}$/.test(asin)) continue;
+    const old = products[asin] || {};
+    const keep = (v, cur, max) => (String(v ?? "").trim() ? String(v).trim().slice(0, max) : (cur || ""));
+    products[asin] = {
+      ...old,
+      acc: keep(r.acc, old.acc, 40),
+      sku: keep(r.sku, old.sku, 60),
+      type: String(r.type || old.type || "").toUpperCase() === "FBM" ? "FBM" : "FBA",
+      portfolioId: keep(r.portfolioId, old.portfolioId, 40),
+      category: keep(r.category, old.category, 60),
+      updatedAt: new Date().toISOString()
+    };
+    done.push(asin);
+  }
+  if (!done.length) throw new Error("Không có ASIN hợp lệ (10 ký tự chữ-số)");
+  fs.writeFileSync(LAUNCH_FILE(), JSON.stringify({ ...s, products, updatedAt: new Date().toISOString() }, null, 2));
+  return { products: listCatalog(), saved: done };
+}
+
 /** Gán NHIỀU bộ keyword (id list) cho 1 ASIN — lưu vĩnh viễn vào Danh mục, GIỮ nguyên mọi ASIN khác.
  *  kwList (1 bộ) được đồng bộ = phần tử đầu để các luồng cũ (Tạo Campaign thường, harvest) vẫn chạy. */
 export function setProductKwLists(asin, ids) {

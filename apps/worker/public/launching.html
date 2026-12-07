@@ -222,6 +222,19 @@
       <label class="chk" style="margin:0 0 7px;flex:0 0 auto"><input type="checkbox" id="bkOnlyList" data-nopersist="1"> Chỉ hiện ASIN đã có list</label>
       <label class="chk" style="margin:0 0 7px;flex:0 0 auto"><input type="checkbox" id="bkOnlyPicked" data-nopersist="1"> Chỉ hiện ASIN đã chọn <span class="hint" id="bkPickedN"></span></label>
     </div>
+    <div style="margin-top:8px">
+      <a id="bkAddBtn" class="bkFin" style="font-size:12.5px" title="ASIN chưa có trong Danh mục Tài sản: dán vào đây, lưu thẳng vào Danh mục rồi chọn luôn">➕ Thêm ASIN / SKU ngoài Danh mục</a>
+      <div id="bkAddBox" style="display:none;margin-top:6px;border:1px solid #e3e8f0;border-radius:10px;padding:10px 12px;background:#fcfdff">
+        <div class="hint" style="margin-bottom:5px">Mỗi dòng: <code>ASIN SKU</code> (hoặc <code>ASIN</code> rồi điền SKU sau) — dán thẳng 2 cột từ Excel / Google Sheet cũng được. Lưu vào <a href="/catalog.html">📋 Danh mục Tài sản</a> ngay, lần sau tự có.</div>
+        <textarea id="bkAddTxt" rows="4" data-nopersist="1" placeholder="B0ABCD1234 SKU-001&#10;B0EFGH5678 SKU-002"></textarea>
+        <div class="row" style="margin-top:6px;align-items:flex-end">
+          <div style="flex:0 0 130px"><label>Acc (tuỳ chọn)</label><input type="text" id="bkAddAcc" data-nopersist="1" placeholder="VD: Shinavie" autocomplete="off"></div>
+          <div style="flex:0 0 110px"><label>Type</label><select id="bkAddType" data-nopersist="1"><option>FBA</option><option>FBM</option></select></div>
+          <div style="flex:0 0 auto;padding-bottom:7px"><button type="button" class="btn-sm" id="bkAddSave" style="background:var(--b);color:#fff">💾 Lưu vào Danh mục &amp; chọn</button></div>
+        </div>
+        <div class="hint" id="bkAddMsg" style="margin-top:5px"></div>
+      </div>
+    </div>
     <div class="bk-wrap"><table class="bk"><thead><tr>
       <th style="width:34px"><input type="checkbox" id="bkAll" data-nopersist="1" title="Chọn / bỏ tất cả dòng đang hiện"></th>
       <th style="width:90px">Acc</th><th style="width:118px">ASIN</th><th style="width:150px">SKU</th><th>Portfolio</th><th>List keyword</th>
@@ -263,7 +276,7 @@
         <input type="text" id="sku" autocomplete="off" placeholder="tự điền theo ASIN · sửa được" title="Tự điền theo Danh mục — sửa được cho lượt này (SKU ngoài danh mục). Chọn nhiều ASIN: điền SKU theo đúng thứ tự, cách nhau bằng · hoặc dấu phẩy. Xoá trống = về SKU của Danh mục."></div>
       <div style="flex:0 0 224px"><label>Portfolio chung</label>
         <select id="pfGlobal" class="pfSel"></select></div>
-      <div style="flex:0 0 168px"><label>Ngày tạo (Exact)</label><input type="date" id="startDate"></div>
+      <div style="flex:0 0 168px"><label>Ngày tạo (Exact)</label><input type="date" id="startDate" title="Mở trang là tự điền NGÀY HÔM NAY — sửa được nếu thật sự muốn ngày khác"><div class="hint" id="startDateMsg" style="margin-top:3px"></div></div>
       <input type="hidden" id="category">
       <input type="hidden" id="manager">
     </div>
@@ -718,10 +731,11 @@ if (BULK) {
   $('cardProd').style.display = 'none'; $('cardKw').style.display = 'none';
   $('bkCard1').style.display = ''; $('bkCard2').style.display = ''; $('bkLowCard').style.display = '';
   $('bkDateSlot').appendChild($('startDate')); // Ngày tạo dùng lại ô cũ → buildPayload/tên campaign không phải sửa
+  $('bkDateSlot').appendChild($('startDateMsg')); // dòng cảnh báo "ngày quá khứ" đi theo ô, không nằm lại mục 1 (đang ẩn)
 }
 
 /* ===== Cảnh báo server chạy code cũ ===== */
-const UI_VERSION = '0.54.1';
+const UI_VERSION = '0.55.0';
 /* ===== THANH TIẾN ĐỘ QUÉT RANKING (dùng chung mọi trang) =====
    Lượt quét sống ở HÀNG ĐỢI trên server, không phải ở tab nào. Trước đây chuyển sang trang
    này là mất dấu — tệ hơn, bản cũ còn làm CHẾT luôn lượt quét vì vòng lặp điều phối nằm ở
@@ -895,6 +909,56 @@ function removeAdhocAsin(asin) {
   $('asin').dispatchEvent(new Event('change'));
 }
 
+/* ===== LƯU ASIN / SKU NGOÀI DANH MỤC VÀO 📋 DANH MỤC TÀI SẢN =====
+   Trước đây mã dán ở "📋 Dán mã" chỉ sống trong localStorage của trang này: hôm sau mở lại,
+   hoặc sang Bulk Create, là phải dán lại từ đầu. Nút 💾 ghi thẳng các mã đó vào Danh mục
+   (qua /api/catalog/upsert-products — CHỈ đụng các ASIN gửi lên, mọi ASIN khác giữ nguyên).
+   Gồm cả ASIN đã có trong Danh mục mà SKU vừa sửa tay: lưu là SKU mới thành SKU chính thức. */
+function adhocRows() {
+  const out = [];
+  for (const asin of Object.keys(adhoc.products)) {
+    const c = catalog.find((x) => x.asin === asin);
+    out.push({ asin, sku: skuOf(c) || '', type: (c && c.type) || 'FBA' });
+  }
+  for (const asin of Object.keys(adhoc.sku)) {
+    if (adhoc.products[asin]) continue;                       // đã nằm ở vòng trên
+    const c = catalog.find((x) => x.asin === asin);
+    if (!c || adhoc.sku[asin] === (c.sku || '')) continue;    // SKU trùng Danh mục thì không phải sửa
+    out.push({ asin, sku: adhoc.sku[asin], type: c.type || 'FBA' });
+  }
+  return out;
+}
+async function saveAdhocToCatalog() {
+  const rows = adhocRows();
+  if (!rows.length) return;
+  const noSku = rows.filter((r) => !r.sku).map((r) => r.asin);
+  const msg = `Ghi ${rows.length} mã vào 📋 Danh mục Tài sản?\n\n`
+    + rows.slice(0, 12).map((r) => `  ${r.asin}  ${r.sku || '(chưa có SKU)'}`).join('\n')
+    + (rows.length > 12 ? `\n  … và ${rows.length - 12} mã nữa` : '')
+    + (noSku.length ? `\n\n⚠️ ${noSku.length} mã CHƯA CÓ SKU — vẫn lưu được, nhưng phải điền SKU mới xuất bulk.` : '');
+  if (!confirm(msg)) return;
+  const link = $('asinSaveCat');
+  if (link) { link.textContent = '⏳ Đang lưu…'; link.onclick = null; }
+  try {
+    const r = await (await fetch('/api/catalog/upsert-products', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ rows }) })).json();
+    if (!r.ok) throw new Error(r.message || 'Lưu thất bại');
+    // Lưu xong thì các mã này là mã CHÍNH THỨC: bỏ cờ ngoài DM + SKU sửa tay, cập nhật ngay
+    // vào `catalog` đang cầm (không tải lại cả danh mục — tải lại là mất ASIN đang chọn).
+    for (const row of rows) {
+      const c = catalog.find((x) => x.asin === row.asin);
+      if (c) { c.sku = row.sku; delete c.adhoc; }
+      delete adhoc.products[row.asin]; delete adhoc.sku[row.asin];
+    }
+    saveAdhoc();
+    buildAsinPop();
+    if ($('asinFind')) $('asinFind').oninput();
+    $('prodMsg').innerHTML = `✅ Đã lưu <b>${r.saved.length}</b> mã vào 📋 Danh mục Tài sản: ${r.saved.map(esc).join(', ')}`;
+  } catch (e) {
+    alert('⚠️ Lưu vào Danh mục thất bại: ' + e.message);
+    buildAsinPop();
+  }
+}
+
 function pickedProducts() {
   const sel = $('asin');
   return [...(sel ? sel.selectedOptions : [])]
@@ -976,7 +1040,10 @@ function buildAsinPop() {
   const chosen = new Set([...$('asin').selectedOptions].map((o) => o.value));
   // "Bỏ chọn hết" lên ĐẦU và ghim cứng (cùng khối sticky với ô tìm) — bỏ "Chọn hết đang hiện".
   // "📋 Dán mã": dán cả cột ASIN/SKU từ Excel/Sheet → tick một lượt (khỏi tìm từng mã).
-  pop.innerHTML = '<div class="ms-search"><input type="text" id="asinFind" placeholder="Tìm theo Acc, ASIN hoặc SKU…" autocomplete="off"><a id="asinPasteBtn" class="ms-clear" title="Dán nhiều mã ASIN hoặc SKU cùng lúc">📋 Dán mã</a><a id="asinAll" class="ms-clear" title="Chọn mọi ASIN đang hiện (theo ô tìm và ô Account)">Chọn hết</a><a id="asinClear" class="ms-clear">Bỏ chọn hết</a></div>'
+  const nAdhoc = adhocRows().length;   // ASIN ngoài DM + SKU sửa tay — số mã sẽ lưu được vào Danh mục
+  pop.innerHTML = '<div class="ms-search"><input type="text" id="asinFind" placeholder="Tìm theo Acc, ASIN hoặc SKU…" autocomplete="off"><a id="asinPasteBtn" class="ms-clear" title="Dán nhiều mã ASIN hoặc SKU cùng lúc">📋 Dán mã</a>'
+    + (nAdhoc ? `<a id="asinSaveCat" class="ms-clear" style="color:#1f7a3d;font-weight:600" title="Ghi ${nAdhoc} mã đang là ✍️ ngoài DM / SKU sửa tay vào 📋 Danh mục Tài sản — lần sau khỏi dán lại">💾 Lưu vào Danh mục (${nAdhoc})</a>` : '')
+    + '<a id="asinAll" class="ms-clear" title="Chọn mọi ASIN đang hiện (theo ô tìm và ô Account)">Chọn hết</a><a id="asinClear" class="ms-clear">Bỏ chọn hết</a></div>'
     + '<div class="ms-paste" id="asinPasteBox"><textarea id="asinPasteTxt" placeholder="Dán mã ASIN hoặc SKU — mỗi dòng 1 mã, hoặc cách nhau bằng dấu phẩy / khoảng trắng.&#10;ASIN chưa có trong Danh mục / SKU khác: mỗi dòng  ASIN SKU  (VD: B0ABCD1234 SKU-001)"></textarea>'
     + '<div class="act"><button type="button" class="btn-sm" id="asinPasteAdd">Chọn các mã này</button><label class="chk" style="margin:0;font-size:12px"><input type="checkbox" id="asinPasteReplace"> Bỏ các ASIN đang chọn trước</label></div>'
     + '<div class="msg" id="asinPasteMsg"></div></div>'
@@ -1004,6 +1071,7 @@ function buildAsinPop() {
   find.onkeydown = (e) => { if (e.key === 'Escape') { e.stopPropagation(); find.value = ''; find.oninput(); } };
 
   const syncAll = () => { $('asin').dispatchEvent(new Event('change')); };
+  if ($('asinSaveCat')) $('asinSaveCat').onclick = (e) => { e.preventDefault(); e.stopPropagation(); saveAdhocToCatalog(); };
   $('asinPasteBtn').onclick = () => {
     const box = $('asinPasteBox');
     box.classList.toggle('open');
@@ -1234,9 +1302,12 @@ enhancePfSel();
       if ($(f).classList.contains('pfSel')) setPfValue($(f), saved[f]); else $(f).value = saved[f];
     }
   } catch {}
-  // Bulk: Ngày tạo luôn mặc định hôm nay (giờ máy, không phải UTC); trang thường chỉ điền khi trống
+  /* Ngày tạo LUÔN mở ra là hôm nay (giờ máy, không phải UTC) — cả Tạo Campaign lẫn Bulk Create.
+     Trước đây trang Tạo Campaign khôi phục ngày của lượt trước từ localStorage: mở lại hôm sau là
+     campaign mang Start Date trong QUÁ KHỨ mà không ai để ý. Sửa tay trong lượt vẫn được. */
   const today = new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10);
-  if (BULK || !$('startDate').value) $('startDate').value = today;
+  $('startDate').value = today;
+  startDateWarn();
   // Chuẩn hóa giá trị khôi phục (settings/localStorage cũ có thể chứa dấu phẩy)
   for (const id of DECIMAL_IDS) if ($(id) && String($(id).value).includes(',')) $(id).value = String($(id).value).replace(/,/g, '.');
   refreshBoxes(); refreshBidMode(); refreshSteps();
@@ -2584,6 +2655,45 @@ async function bkInit() {
   bkEnsureRowSetsPop(); bkRender(); bkRenderGroups();
 }
 
+/* ===== THÊM ASIN / SKU NGOÀI DANH MỤC ngay trong Bulk Create =====
+   Bulk Create lấy ASIN từ Danh mục Tài sản, nên mã mới trước đây phải sang trang Danh mục nạp
+   rồi quay lại. Ô này dán "ASIN SKU" → ghi thẳng vào Danh mục (/api/catalog/upsert-products:
+   chỉ đụng ASIN gửi lên) → tải lại danh mục và TICK SẴN các mã vừa thêm. */
+if (BULK && $('bkAddBtn')) {
+  $('bkAddBtn').onclick = () => {
+    const box = $('bkAddBox');
+    box.style.display = box.style.display === 'none' ? '' : 'none';
+    if (box.style.display === '') $('bkAddTxt').focus();
+  };
+  $('bkAddSave').onclick = async () => {
+    const acc = $('bkAddAcc').value.trim(), type = $('bkAddType').value;
+    const rows = [], bad = [];
+    for (const line of $('bkAddTxt').value.split(/\r?\n/)) {
+      const toks = (/[\t|,;]/.test(line) ? line.split(/[\t|,;]+/) : line.split(/\s+/)).map((x) => x.trim()).filter(Boolean);
+      if (!toks.length) continue;
+      const asin = toks[0].toUpperCase();
+      if (!/^[A-Z0-9]{10}$/.test(asin)) { bad.push(toks[0]); continue; }
+      rows.push({ asin, sku: toks.slice(1).join(' '), acc, type });
+    }
+    if (!rows.length) { $('bkAddMsg').innerHTML = '<b style="color:#e04545">Chưa có ASIN hợp lệ nào</b> (ASIN = 10 ký tự chữ-số)'; return; }
+    const btn = $('bkAddSave'); btn.disabled = true; const label = btn.textContent; btn.textContent = '⏳ Đang lưu…';
+    try {
+      const r = await (await fetch('/api/catalog/upsert-products', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ rows }) })).json();
+      if (!r.ok) throw new Error(r.message || 'Lưu thất bại');
+      await loadCatalogPick();                 // nạp lại Danh mục để có ASIN mới (kèm SKU / Acc)
+      for (const a of r.saved) bkSel.add(a);   // tick sẵn — vừa thêm là để chạy
+      bkRender(); bkChanged();
+      $('bkAddTxt').value = '';
+      const noSku = rows.filter((x) => !x.sku).map((x) => x.asin);
+      $('bkAddMsg').innerHTML = `✅ Đã lưu <b>${r.saved.length}</b> ASIN vào Danh mục và tick sẵn: ${r.saved.map(esc).join(', ')}`
+        + (noSku.length ? `<br><b style="color:#e04545">${noSku.length} mã chưa có SKU</b> (${noSku.map(esc).join(', ')}) — điền ở 📋 Danh mục Tài sản, thiếu SKU thì không xuất được bulk.` : '')
+        + (bad.length ? `<br><b style="color:#e04545">Bỏ qua ${bad.length} mã không phải ASIN</b>: ${bad.map(esc).join(', ')}` : '');
+    } catch (e) {
+      $('bkAddMsg').innerHTML = '<b style="color:#e04545">✕ ' + esc(e.message) + '</b>';
+    } finally { btn.disabled = false; btn.textContent = label; }
+  };
+}
+
 /* ===== Chọn bộ keyword RIÊNG từng ASIN (bấm ô cột "List keyword") — lưu vĩnh viễn vào Danh mục =====
    Dùng 1 popover dùng chung gắn vào body, mở ngay dưới ô vừa bấm. */
 let bkRowAsin = null;
@@ -2602,8 +2712,9 @@ function bkOpenRowSets(asin, anchor) {
   const d = $('bkRowSets'), c = catalog.find((x) => x.asin === asin); if (!c) return;
   bkRowAsin = asin;
   const chosen = new Set(bkListsOf(c));
-  if (!bkListMeta.length) d.innerHTML = '<div class="ms-empty">Chưa có bộ keyword — tạo ở 🗂 Danh mục Target</div>';
-  else d.innerHTML = '<div class="ms-search"><input type="text" id="bkRowFind" placeholder="Tìm bộ keyword…" autocomplete="off"><a id="bkRowClear" class="ms-clear">Bỏ chọn hết</a></div>'
+  const newLink = '<div class="ms-search" style="border-bottom:0;padding-bottom:0"><a id="bkRowNew" class="ms-clear" style="color:#1f7a3d;font-weight:600" title="Tạo bộ keyword mới ngay tại đây rồi gán cho ASIN này">➕ Tạo bộ keyword mới</a></div>';
+  if (!bkListMeta.length) d.innerHTML = newLink + '<div class="ms-empty">Chưa có bộ keyword nào — bấm ➕ ở trên để tạo bộ đầu tiên</div>';
+  else d.innerHTML = '<div class="ms-search"><input type="text" id="bkRowFind" placeholder="Tìm bộ keyword…" autocomplete="off"><a id="bkRowNew" class="ms-clear" style="color:#1f7a3d;font-weight:600" title="Tạo bộ keyword mới ngay tại đây rồi gán cho ASIN này">➕ Tạo bộ mới</a><a id="bkRowClear" class="ms-clear">Bỏ chọn hết</a></div>'
     + bkListMeta.map((l) => `<label class="ms-opt" data-find="${esc((l.name || '').toLowerCase())}">
       <input type="checkbox" value="${esc(l.id)}"${chosen.has(l.id) ? ' checked' : ''}>
       <span><b>${esc(l.name || '(chưa đặt tên)')}</b> <span class="hint">(${l.kwCount} kw${l.asinCount ? ' · ' + l.asinCount + ' ASIN' : ''})</span></span></label>`).join('')
@@ -2617,6 +2728,8 @@ function bkOpenRowSets(asin, anchor) {
     find.oninput = () => { const q = find.value.trim().toLowerCase(); let n = 0; d.querySelectorAll('.ms-opt').forEach((el) => { const hit = !q || el.dataset.find.includes(q); el.style.display = hit ? '' : 'none'; if (hit) n++; }); $('bkRowNone').style.display = n ? 'none' : 'block'; };
     find.focus();
   }
+  const nw = $('bkRowNew');
+  if (nw) nw.onclick = (e) => { e.preventDefault(); e.stopPropagation(); bkOpenNewList(asin); };
   const clr = $('bkRowClear');
   if (clr) clr.onclick = () => { d.querySelectorAll('input[type=checkbox]').forEach((cb) => { cb.checked = false; }); bkApplyRowSets(asin, d); };
   d.querySelectorAll('.ms-opt input[type=checkbox]').forEach((cb) => { cb.onchange = () => bkApplyRowSets(asin, d); });
@@ -2637,6 +2750,124 @@ function bkApplyRowSets(asin, d) {
     .finally(() => { const el = document.querySelector(`.bkListCell[data-asin="${CSS.escape(asin)}"]`); if (el) delete el.dataset.saving; });
   // Vừa chọn 1 niche có biến thể → hiện bảng pop-up chọn biến thể ngay
   if (added.length === 1 && ((bkMeta(added[0]) || {}).variantCount)) { bkCloseRowSets(); bkOpenVarModal(asin, added[0]); }
+}
+
+/* ===== TẠO BỘ KEYWORD MỚI NGAY TRONG BULK CREATE =====
+   Trước đây bộ keyword chỉ tạo được ở 🗂 Danh mục Target: đang chọn ASIN mà thiếu bộ là phải
+   rời trang, tạo, rồi quay lại chọn từ đầu. Hộp này tạo bộ (tên + keyword + group) qua
+   POST /api/kwlists rồi GÁN LUÔN cho ASIN đang mở — mọi thứ vẫn nằm trong Danh mục Target,
+   sửa sâu (biến thể, Target ASIN, nạp file) thì vẫn sang trang đó.
+   Mỗi dòng keyword: `keyword` · `keyword | bid` (bid trống = theo bid group / Bid mặc định). */
+function bkGroupNames() {
+  const g = (bkListMeta.find((l) => Array.isArray(l.groups) && l.groups.length) || {}).groups || [];
+  return g.map((x) => x.name).filter(Boolean);
+}
+function bkEnsureNewList() {
+  if ($('bkNewList')) return;
+  const d = document.createElement('div');
+  d.id = 'bkNewList';
+  d.style.cssText = 'display:none;position:fixed;inset:0;z-index:300;background:rgba(15,23,42,.45)';
+  d.innerHTML = `<div style="background:#fff;max-width:620px;margin:6vh auto;border-radius:14px;padding:18px 20px;box-shadow:0 20px 60px rgba(0,0,0,.3);max-height:88vh;overflow:auto">
+    <h2 style="margin:0 0 4px">➕ Tạo bộ keyword mới</h2>
+    <p class="sub" id="bkNlFor" style="margin-top:0"></p>
+    <div class="row" style="align-items:flex-end">
+      <div style="flex:1 1 230px"><label>Tên bộ <span class="req">*</span></label><input type="text" id="bkNlName" data-nopersist="1" placeholder="VD: Pickle ornament" autocomplete="off"></div>
+      <div style="flex:0 0 160px"><label title="Group dùng chung cho mọi bộ — gõ tên mới là tạo thêm group">Group</label>
+        <input type="text" id="bkNlGroup" data-nopersist="1" list="bkNlGroupDl" placeholder="(chưa phân group)" autocomplete="off"><datalist id="bkNlGroupDl"></datalist></div>
+      <div style="flex:0 0 92px"><label title="Chỉ dùng khi đây là group MỚI. Group đã có thì giữ nguyên bid cũ (group dùng chung cho mọi bộ) — đổi ở 🗂 Danh mục Target.">Bid group</label><input type="text" inputmode="decimal" id="bkNlBid" data-nopersist="1" placeholder="0.50"></div>
+      <div style="flex:0 0 92px"><label title="Campaign của group này bắt đầu sau Ngày tạo n ngày — cũng chỉ dùng khi đây là group MỚI">+n ngày</label><input type="text" inputmode="numeric" id="bkNlOff" data-nopersist="1" placeholder="0"></div>
+    </div>
+    <div class="hint" id="bkNlGroupNote" style="margin-top:5px"></div>
+    <div style="margin-top:10px"><label>Keywords — mỗi dòng: <code>keyword</code> hoặc <code>keyword | bid</code></label>
+      <textarea id="bkNlKws" rows="8" data-nopersist="1" placeholder="positive pickle jar&#10;pickle affirmation cards | 0.62"></textarea></div>
+    <div class="hint" id="bkNlMsg" style="margin-top:6px"></div>
+    <div style="margin-top:12px;display:flex;gap:8px;justify-content:flex-end">
+      <button type="button" class="btn-sm" id="bkNlCancel">Huỷ</button>
+      <button type="button" class="btn-sm" id="bkNlSave" style="background:var(--b);color:#fff">💾 Tạo bộ &amp; gán cho ASIN</button>
+    </div></div>`;
+  document.body.appendChild(d);
+  d.onclick = (e) => { if (e.target === d) bkCloseNewList(); };
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && d.style.display === 'block') bkCloseNewList(); });
+  $('bkNlGroup').oninput = () => {
+    const v = $('bkNlGroup').value.trim().toLowerCase();
+    const has = v && bkGroupNames().some((n) => n.toLowerCase() === v);
+    $('bkNlGroupNote').innerHTML = has
+      ? 'Group <b>đã có</b> — keyword dùng bid / +n ngày hiện tại của group đó (ô Bid group, +n ngày bên cạnh bỏ qua).'
+      : (v ? 'Group <b>mới</b> — sẽ thêm vào bộ group dùng chung với bid / +n ngày điền bên cạnh.' : '');
+  };
+  $('bkNlCancel').onclick = bkCloseNewList;
+  $('bkNlSave').onclick = bkSaveNewList;
+}
+function bkCloseNewList() { const d = $('bkNewList'); if (d) d.style.display = 'none'; }
+let bkNlAsin = null;
+function bkOpenNewList(asin) {
+  bkEnsureNewList();
+  bkNlAsin = asin || null;
+  bkCloseRowSets();
+  const c = bkNlAsin ? catalog.find((x) => x.asin === bkNlAsin) : null;
+  $('bkNlFor').innerHTML = c
+    ? `Tạo xong sẽ <b>gán ngay cho ${esc(c.asin)}</b>${c.sku ? ' · ' + esc(c.sku) : ''} (vẫn lưu trong <a href="/kwlists.html">🗂 Danh mục Target</a>, dùng lại cho ASIN khác được).`
+    : 'Bộ mới lưu vào <a href="/kwlists.html">🗂 Danh mục Target</a>.';
+  $('bkNlGroupDl').innerHTML = bkGroupNames().map((n) => `<option value="${esc(n)}"></option>`).join('');
+  $('bkNlName').value = ''; $('bkNlKws').value = ''; $('bkNlGroup').value = '';
+  $('bkNlBid').value = ''; $('bkNlOff').value = ''; $('bkNlMsg').textContent = ''; $('bkNlGroupNote').textContent = '';
+  $('bkNewList').style.display = 'block';
+  $('bkNlName').focus();
+}
+/** "keyword | bid" mỗi dòng → [{kw, bid, group}]; bỏ dòng trống và keyword trùng (giữ dòng đầu). */
+function bkParseNewKws(text, group) {
+  const out = [], seen = new Set(), bad = [];
+  for (const line of String(text || '').split(/\r?\n/)) {
+    const parts = line.split('|').map((x) => x.trim());
+    const kw = parts[0];
+    if (!kw) continue;
+    const k = kw.toLowerCase();
+    if (seen.has(k)) continue;
+    seen.add(k);
+    let bid = null;
+    if (parts[1]) {
+      const n = parseFloat(parts[1].replace(',', '.'));
+      if (isNaN(n) || n <= 0) bad.push(kw); else bid = n;
+    }
+    out.push({ kw, bid, group });
+  }
+  return { kws: out, bad };
+}
+async function bkSaveNewList() {
+  const name = $('bkNlName').value.trim();
+  const group = $('bkNlGroup').value.trim();
+  const say = (html) => { $('bkNlMsg').innerHTML = html; };
+  if (!name) { say('<b style="color:#e04545">Nhập tên bộ</b>'); $('bkNlName').focus(); return; }
+  if (bkListMeta.some((l) => (l.name || '').trim().toLowerCase() === name.toLowerCase())
+      && !confirm(`Đã có bộ tên "${name}". Vẫn tạo bộ thứ hai cùng tên?`)) return;
+  const { kws, bad } = bkParseNewKws($('bkNlKws').value, group);
+  if (!kws.length) { say('<b style="color:#e04545">Chưa có keyword nào</b> — mỗi dòng 1 keyword'); $('bkNlKws').focus(); return; }
+  if (bad.length) { say(`<b style="color:#e04545">Bid không hợp lệ ở ${bad.length} dòng</b>: ${bad.slice(0, 5).map(esc).join(', ')} — sửa lại hoặc bỏ trống phần sau dấu |`); return; }
+  const bidN = parseFloat(String($('bkNlBid').value).replace(',', '.'));
+  const offN = parseInt($('bkNlOff').value, 10);
+  const body = { name, keywords: kws };
+  if (group) body.groups = [{ name: group, bid: isNaN(bidN) ? null : bidN, offset: isNaN(offN) ? 0 : offN }];
+  const btn = $('bkNlSave'); btn.disabled = true; const label = btn.textContent; btn.textContent = '⏳ Đang tạo…';
+  try {
+    const r = await (await fetch('/api/kwlists', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })).json();
+    if (!r.ok || !r.list) throw new Error(r.message || 'Tạo bộ thất bại');
+    bkListMeta = (await (await fetch('/api/kwlists')).json()).lists || [];   // nạp lại để có bộ mới + group chung mới
+    const c = bkNlAsin ? catalog.find((x) => x.asin === bkNlAsin) : null;
+    if (c) {
+      const ids = [...new Set([...bkListsOf(c), r.list.id])];
+      c.kwLists = ids; c.kwList = ids[0] || '';
+      const res = await (await fetch('/api/catalog/product-kwlists', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ asin: c.asin, kwLists: ids }) })).json();
+      if (!res.ok) throw new Error('Đã tạo bộ nhưng gán cho ASIN thất bại: ' + (res.message || ''));
+      bkSel.add(c.asin);
+    }
+    bkCloseNewList();
+    bkRender(); bkRenderGroups(); bkChanged();
+    $('bkSum').insertAdjacentHTML('beforeend',
+      ` · ✅ Đã tạo bộ <b>${esc(name)}</b> (${kws.length} keyword)${c ? ' và gán cho <b>' + esc(c.asin) + '</b>' : ''}`);
+  } catch (e) {
+    say('<b style="color:#e04545">✕ ' + esc(e.message) + '</b>');
+  } finally { btn.disabled = false; btn.textContent = label; }
 }
 
 /* ===== POP-UP NICHE: 4 tab Product · Function · Gift · Occasion, biến thể xổ xuống, chọn/bỏ từng keyword (tự lưu) =====
@@ -3351,6 +3582,17 @@ function previewNames() {
     startDateBulk: ($('startDate').value || '').replace(/-/g, ''), note: $('noteExact').value.trim() });
   $('namePreview').innerHTML = 'VD: <b>' + esc(ex) + '</b>';
 }
+/* Ngày tạo lùi về quá khứ → báo đỏ ngay dưới ô (không CHẶN: thỉnh thoảng vẫn cần ngày cũ,
+   vd dựng lại file bulk của hôm trước). Ô mở ra luôn là hôm nay nên mặc định không bao giờ đỏ. */
+function startDateWarn() {
+  const el = $('startDateMsg'); if (!el) return;
+  const today = new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+  const v = $('startDate').value;
+  const past = v && v < today;
+  el.innerHTML = past ? '<b style="color:#e04545">⚠️ Ngày quá khứ</b> (hôm nay ' + today + ')' : '';
+}
+$('startDate').addEventListener('input', startDateWarn);
+$('startDate').addEventListener('change', startDateWarn);
 for (const id of ['nameKw','asin','sku','manager','startDate','category','noteExact']) $(id).addEventListener('input', previewNames);
 
 /* Chip tài khoản ở góc header: nav.js dựng cho mọi trang — đừng chép lại ở đây. */

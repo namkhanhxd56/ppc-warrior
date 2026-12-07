@@ -24,7 +24,7 @@ import { als, runAsUser, userDataDir } from "./src/db/user-context.js";
 import { keepUserCtx } from "./src/upload-ctx.js"; // multer làm rơi phân vùng user với file lớn — xem file
 
 dotenv.config();
-export const APP_VERSION = "0.54.1"; // tăng mỗi lần sửa API — UI đối chiếu để cảnh báo quên restart
+export const APP_VERSION = "0.55.0"; // tăng mỗi lần sửa API — UI đối chiếu để cảnh báo quên restart
 
 // RUN_MODE:
 // - "local" (mặc định): bấm Kiểm tra là scrape NGAY trên máy này (dùng 1 người, chạy local)
@@ -1046,6 +1046,19 @@ app.post("/api/catalog/products", (req, res) => {
   } catch (e) { res.status(400).json({ ok: false, message: e.message }); }
 });
 
+/* THÊM ASIN / SKU NGOÀI DANH MỤC vào Danh mục Tài sản (nút "💾 Lưu vào Danh mục" ở
+   Tạo Campaign và Bulk Create). KHÁC /api/catalog/products: chỉ đụng các ASIN gửi lên,
+   mọi ASIN khác giữ nguyên — trang Tạo Campaign không cầm cả danh mục nên không được
+   phép gửi nguyên bảng (sẽ xoá sạch phần còn lại). */
+app.post("/api/catalog/upsert-products", (req, res) => {
+  try {
+    const rows = req.body?.rows;
+    if (!Array.isArray(rows) || !rows.length) throw new Error("Thiếu danh sách ASIN");
+    const { products, saved } = store.upsertCatalog(rows);
+    res.json({ ok: true, products, saved });
+  } catch (e) { res.status(400).json({ ok: false, message: e.message }); }
+});
+
 // Gán nhiều bộ keyword cho 1 ASIN (Bulk Create chọn riêng từng dòng) — lưu vĩnh viễn, giữ ASIN khác.
 app.post("/api/catalog/product-kwlists", (req, res) => {
   try {
@@ -1259,10 +1272,21 @@ app.get("/api/kwlists/:id", (req, res) => {
   if (!l) return res.status(404).json({ ok: false, message: "Không tìm thấy list" });
   res.json({ ok: true, list: l });
 });
+/* Tạo bộ keyword. Ngoài tên, nhận luôn keywords / groups / asins để Bulk Create tạo
+   được bộ mới (tên + keyword) ngay trong lúc chọn, khỏi nhảy sang 🗂 Danh mục Target.
+   groups gửi kèm sẽ được thêm vào BỘ GROUP CHUNG nếu chưa có (createKwList lo việc đó) —
+   không gửi thì group lạ trong keyword bị cleanKwList bỏ trắng. */
 app.post("/api/kwlists", (req, res) => {
-  const name = String(req.body?.name || "").trim();
-  if (!name) return res.status(400).json({ ok: false, message: "Nhập tên list" });
-  res.json({ ok: true, list: store.createKwList(name) });
+  try {
+    const name = String(req.body?.name || "").trim();
+    if (!name) throw new Error("Nhập tên list");
+    const { keywords, groups, asins } = req.body || {};
+    const data = {};
+    if (Array.isArray(keywords)) data.keywords = keywords;
+    if (Array.isArray(groups)) data.groups = groups;
+    if (Array.isArray(asins)) data.asins = asins;
+    res.json({ ok: true, list: store.createKwList(name, Object.keys(data).length ? data : undefined) });
+  } catch (e) { res.status(400).json({ ok: false, message: e.message }); }
 });
 app.put("/api/kwlists/:id", (req, res) => {
   const { baseRev, force, ...data } = req.body || {};
