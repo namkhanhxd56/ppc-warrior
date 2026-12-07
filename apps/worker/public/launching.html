@@ -38,20 +38,25 @@
   .ms-btn:focus { outline:2px solid #c7d5ff; border-color:var(--b); }
   .ms-btn::after { content:"▾"; position:absolute; right:10px; top:50%; transform:translateY(-50%); color:#8a94a8; pointer-events:none; }
   .ms-btn.empty { color:#9aa4b5; }
-  /* Bảng xổ rộng hơn ô (ô chỉ 268px, không đủ cho thanh nút + ô dán). max-width chặn tràn ra
-     ngoài màn hình khi cửa sổ hẹp; max-height nới cho ô dán đang mở đỡ phải cuộn. */
   .ms-pop { display:none; position:absolute; z-index:40; left:0; right:0; top:calc(100% + 3px); background:#fff;
-    border:1px solid #ccd3e0; border-radius:8px; box-shadow:0 6px 18px rgba(16,24,40,.14); max-height:340px;
-    max-width:calc(100vw - 24px); overflow:auto; padding:4px; }
+    border:1px solid #ccd3e0; border-radius:8px; box-shadow:0 6px 18px rgba(16,24,40,.14); max-height:260px; overflow:auto; padding:4px; }
   .ms.open .ms-pop { display:block; }
   .ms-opt { display:flex; align-items:center; gap:8px; padding:6px 8px; border-radius:6px; font-size:12.5px; cursor:pointer; }
   .ms-opt:hover { background:#f2f5fb; }
   .ms-opt input { width:auto; margin:0; }
   .ms-empty { padding:10px; font-size:12px; color:var(--mut); }
   /* Ô tìm kiếm dính trên đầu bảng xổ — danh mục vài trăm ASIN thì cuộn tay không xuể */
-  /* flex-wrap: ô ASIN chỉ rộng ~268px, 4 link trên một hàng là link cuối (💾 Lưu vào Danh mục)
-     bị đẩy ra ngoài khung — người dùng không thấy nút đâu. */
-  .ms-search { position:sticky; top:-4px; z-index:2; background:#fff; padding:4px 4px 6px; border-bottom:1px solid #eef1f6; margin:-4px -4px 4px; display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
+  .ms-search { position:sticky; top:-4px; z-index:2; background:#fff; padding:4px 4px 6px; border-bottom:1px solid #eef1f6; margin:-4px -4px 4px; display:flex; align-items:center; gap:8px; }
+  /* Hàng "Chọn nhiều ASIN": mặc định ô ASIN là chọn MỘT mã; tick vào đây mới mở khoá chọn
+     nhiều + ô dán nhiều mã. Không sticky — đây là công tắc đặt một lần, không phải nút hay dùng. */
+  .ms-mode { display:flex; align-items:center; gap:10px; flex-wrap:wrap; padding:2px 4px 6px; border-bottom:1px solid #eef1f6; margin-bottom:4px; }
+  .ms-mode label.chk { margin:0; font-size:12px; font-weight:600; white-space:nowrap; }
+  .ms-mode .hint { font-size:11px; }
+  /* Dòng "➕ Thêm ASIN …": hiện khi gõ vào ô tìm một mã ASIN chưa có trong Danh mục */
+  .ms-new { display:flex; align-items:center; gap:8px; margin:0 0 4px; padding:7px 8px; border-radius:6px;
+    background:#f2f7ff; border:1px dashed #9db8ee; font-size:12.5px; cursor:pointer; }
+  .ms-new:hover { background:#e6efff; }
+  .ms-new b { font-family:ui-monospace,Menlo,monospace; }
   .ms-search input { flex:1; min-width:0; padding:6px 9px; font-size:12.5px; border:1px solid #ccd3e0; border-radius:6px; }
   .ms-clear { flex:0 0 auto; color:var(--b); cursor:pointer; text-decoration:none; font-size:11.5px; font-weight:600; white-space:nowrap; padding:4px 2px; }
   .ms-clear:hover { text-decoration:underline; }
@@ -267,7 +272,7 @@
   <!-- ===== 1. Thông tin sản phẩm ===== -->
   <div class="card" id="cardProd">
     <h2>1️⃣ Thông tin sản phẩm</h2>
-    <p class="sub">ASIN lấy từ <a href="/catalog.html">📋 Danh mục Tài sản</a>. Chọn ASIN là <b>SKU</b> và <b>Portfolio</b> tự điền — cả hai sửa được tại đây cho riêng lượt này. ASIN <b>chưa có trong Danh mục</b>: bấm <b>📋 Dán mã</b> trong ô ASIN, dán <code>ASIN SKU</code> mỗi dòng. Portfolio ngoài danh sách: điền ID (hoặc <code>ID | tên</code>) ở ô cạnh ô chọn.</p>
+    <p class="sub">ASIN lấy từ <a href="/catalog.html">📋 Danh mục Tài sản</a>. Chọn ASIN là <b>SKU</b> và <b>Portfolio</b> tự điền — cả hai sửa được tại đây cho riêng lượt này. Ô ASIN mặc định <b>chọn 1 mã</b>: bấm mã khác là bỏ mã đang chọn, khỏi lên campaign dính nhầm mã của lượt trước. ASIN <b>chưa có trong Danh mục</b>: gõ thẳng mã vào ô tìm rồi bấm <b>➕ Thêm ASIN</b> (hoặc Enter). Muốn 1 campaign nhiều sản phẩm: tick <b>Chọn nhiều ASIN</b> trong ô — tick đó cũng mở ô <b>📋 Dán nhiều mã</b>. Portfolio ngoài danh sách: điền ID (hoặc <code>ID | tên</code>) ở ô cạnh ô chọn.</p>
     <div class="row fields">
       <div style="flex:0 0 130px"><label title="Lọc danh sách ASIN và mọi ô Portfolio theo tài khoản seller. Chọn ASIN thì tự nhảy theo Acc của ASIN đó.">Account</label>
         <select id="accSel"><option value="">Tất cả acc</option></select></div>
@@ -285,7 +290,7 @@
       <input type="hidden" id="category">
       <input type="hidden" id="manager">
     </div>
-    <div class="hint" id="prodMsg" style="margin-top:7px">Chọn nhiều ASIN = 1 campaign quảng cáo nhiều sản phẩm (mỗi ASIN 1 dòng Product Ad) · có nhiều mã thì bấm <b>📋 Dán mã</b> trong ô ASIN</div>
+    <div class="hint" id="prodMsg" style="margin-top:7px">Đang ở chế độ <b>chọn 1 ASIN</b> · muốn 1 campaign quảng cáo nhiều sản phẩm (mỗi ASIN 1 dòng Product Ad) thì tick <b>Chọn nhiều ASIN</b> trong ô ASIN</div>
     <div class="row" style="margin-top:6px">
       <div><label title="Định danh brand đã đăng ký Brand Registry (dạng ENTITY...) — TUỲ CHỌN, chỉ cần khi tạo campaign SB Video">Brand Entity ID <span class="hint">(tuỳ chọn — cho SB)</span></label>
         <input type="text" id="sbBrandEntityId" placeholder="ENTITY3GJWQD2AN907C"></div>
@@ -740,7 +745,7 @@ if (BULK) {
 }
 
 /* ===== Cảnh báo server chạy code cũ ===== */
-const UI_VERSION = '0.55.1';
+const UI_VERSION = '0.56.0';
 /* ===== THANH TIẾN ĐỘ QUÉT RANKING (dùng chung mọi trang) =====
    Lượt quét sống ở HÀNG ĐỢI trên server, không phải ở tab nào. Trước đây chuyển sang trang
    này là mất dấu — tệ hơn, bản cũ còn làm CHẾT luôn lượt quét vì vòng lặp điều phối nằm ở
@@ -914,68 +919,6 @@ function removeAdhocAsin(asin) {
   $('asin').dispatchEvent(new Event('change'));
 }
 
-/* ===== LƯU ASIN / SKU NGOÀI DANH MỤC VÀO 📋 DANH MỤC TÀI SẢN =====
-   Trước đây mã dán ở "📋 Dán mã" chỉ sống trong localStorage của trang này: hôm sau mở lại,
-   hoặc sang Bulk Create, là phải dán lại từ đầu. Nút 💾 ghi thẳng các mã đó vào Danh mục
-   (qua /api/catalog/upsert-products — CHỈ đụng các ASIN gửi lên, mọi ASIN khác giữ nguyên).
-   Gồm cả ASIN đã có trong Danh mục mà SKU vừa sửa tay: lưu là SKU mới thành SKU chính thức. */
-function adhocRows() {
-  const out = [];
-  for (const asin of Object.keys(adhoc.products)) {
-    const c = catalog.find((x) => x.asin === asin);
-    out.push({ asin, sku: skuOf(c) || '', type: (c && c.type) || 'FBA' });
-  }
-  for (const asin of Object.keys(adhoc.sku)) {
-    if (adhoc.products[asin]) continue;                       // đã nằm ở vòng trên
-    const c = catalog.find((x) => x.asin === asin);
-    if (!c || adhoc.sku[asin] === (c.sku || '')) continue;    // SKU trùng Danh mục thì không phải sửa
-    out.push({ asin, sku: adhoc.sku[asin], type: c.type || 'FBA' });
-  }
-  return out;
-}
-async function saveAdhocToCatalog() {
-  const rows = adhocRows();
-  if (!rows.length) return;
-  const noSku = rows.filter((r) => !r.sku).map((r) => r.asin);
-  const msg = `Ghi ${rows.length} mã vào 📋 Danh mục Tài sản?\n\n`
-    + rows.slice(0, 12).map((r) => `  ${r.asin}  ${r.sku || '(chưa có SKU)'}`).join('\n')
-    + (rows.length > 12 ? `\n  … và ${rows.length - 12} mã nữa` : '')
-    + (noSku.length ? `\n\n⚠️ ${noSku.length} mã CHƯA CÓ SKU — vẫn lưu được, nhưng phải điền SKU mới xuất bulk.` : '');
-  if (!confirm(msg)) return;
-  // Ô dán đang mở thì giữ nguyên trạng thái của nó qua lượt dựng lại pop, và báo kết quả NGAY
-  // TRONG ô dán: $('prodMsg') nằm dưới ô ASIN đang xổ nên người dùng không nhìn thấy.
-  const box = $('asinPasteBox');
-  const keep = box && box.classList.contains('open') ? { txt: $('asinPasteTxt').value, rep: $('asinPasteReplace').checked } : null;
-  for (const id of ['asinSaveCat', 'asinPasteSave']) if ($(id)) { $(id).textContent = '⏳ Đang lưu…'; $(id).onclick = null; }
-  const report = (html) => {
-    if (keep && $('asinPasteMsg')) $('asinPasteMsg').innerHTML = html;
-    $('prodMsg').innerHTML = html;
-  };
-  try {
-    const res = await fetch('/api/catalog/upsert-products', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ rows }) });
-    // Server bản cũ chưa có endpoint này → trả HTML 404, .json() ném lỗi khó hiểu. Nói thẳng ra.
-    if (res.status === 404) throw new Error('Server đang chạy bản cũ (chưa có /api/catalog/upsert-products) — khởi động lại server');
-    const r = await res.json();
-    if (!r.ok) throw new Error(r.message || 'Lưu thất bại');
-    // Lưu xong thì các mã này là mã CHÍNH THỨC: bỏ cờ ngoài DM + SKU sửa tay, cập nhật ngay
-    // vào `catalog` đang cầm (không tải lại cả danh mục — tải lại là mất ASIN đang chọn).
-    for (const row of rows) {
-      const c = catalog.find((x) => x.asin === row.asin);
-      if (c) { c.sku = row.sku; delete c.adhoc; }
-      delete adhoc.products[row.asin]; delete adhoc.sku[row.asin];
-    }
-    saveAdhoc();
-    buildAsinPop();
-    if (keep) { $('asinPasteBox').classList.add('open'); $('asinPasteTxt').value = keep.txt; $('asinPasteReplace').checked = keep.rep; }
-    if ($('asinFind')) $('asinFind').oninput();
-    report(`✅ Đã lưu <b>${r.saved.length}</b> mã vào 📋 Danh mục Tài sản: ${r.saved.map(esc).join(', ')}`);
-  } catch (e) {
-    buildAsinPop();
-    if (keep) { $('asinPasteBox').classList.add('open'); $('asinPasteTxt').value = keep.txt; $('asinPasteReplace').checked = keep.rep; }
-    report('<b style="color:#e04545">⚠️ Lưu vào Danh mục thất bại: ' + esc(e.message) + '</b>');
-  }
-}
-
 function pickedProducts() {
   const sel = $('asin');
   return [...(sel ? sel.selectedOptions : [])]
@@ -1050,22 +993,61 @@ function asinSummary() {
     btn.textContent = `${picked.length} ASIN · ${picked.slice(0, 2).join(', ')}${picked.length > 2 ? '…' : ''}`;
   }
 }
+/* ===== CHẾ ĐỘ CHỌN ASIN =====
+   Mặc định ô ASIN chọn MỘT mã: tick mã mới là bỏ mã đang chọn. Trước đây ô này luôn là
+   chọn-nhiều, nên mã của lượt trước còn dính lại mà không ai để ý → campaign quảng cáo lẫn
+   sản phẩm khác. Muốn 1 campaign nhiều sản phẩm thì tick "Chọn nhiều ASIN" — tick đó cũng là
+   thứ mở khoá ô dán nhiều mã. Không lưu qua lần mở trang: mỗi lượt mở lại về chọn-một. */
+let asinMulti = false;
+/** Chọn 1 ASIN theo đúng chế độ: chọn-một thì bỏ hết mã khác, chọn-nhiều thì cộng thêm. */
+function setAsinPicked(asin, on) {
+  const sel = $('asin');
+  for (const o of sel.options) {
+    if (o.value === asin) o.selected = on;
+    else if (on && !asinMulti) o.selected = false;   // chọn-một: mã mới đẩy mã cũ ra
+  }
+  sel.dispatchEvent(new Event('change'));
+}
+/** Bật/tắt chọn-nhiều. Tắt mà đang giữ nhiều mã thì chỉ còn mã ĐẦU — nói rõ đã bỏ mã nào. */
+function setAsinMulti(on) {
+  asinMulti = !!on;
+  const sel = $('asin');
+  const picked = [...sel.selectedOptions].map((o) => o.value);
+  let dropped = [];
+  if (!asinMulti && picked.length > 1) {
+    dropped = picked.slice(1);
+    for (const o of sel.options) o.selected = o.value === picked[0];
+    sel.dispatchEvent(new Event('change'));
+  }
+  buildAsinPop();
+  if ($('asinFind')) $('asinFind').oninput();
+  if (dropped.length) $('prodMsg').innerHTML = `Chọn 1 ASIN: giữ <b>${esc(picked[0])}</b>, đã bỏ ${dropped.length} mã (${dropped.map(esc).join(', ')})`;
+}
+
 function buildAsinPop() {
   const pop = $('asinPop');
   if (!pop) return;
   // Danh mục trống vẫn dựng đủ khung (ô 📋 Dán mã) — để thêm ASIN ngoài Danh mục
   const chosen = new Set([...$('asin').selectedOptions].map((o) => o.value));
-  // "Bỏ chọn hết" lên ĐẦU và ghim cứng (cùng khối sticky với ô tìm) — bỏ "Chọn hết đang hiện".
-  // "📋 Dán mã": dán cả cột ASIN/SKU từ Excel/Sheet → tick một lượt (khỏi tìm từng mã).
-  const nAdhoc = adhocRows().length;   // ASIN ngoài DM + SKU sửa tay — số mã sẽ lưu được vào Danh mục
-  pop.innerHTML = '<div class="ms-search"><input type="text" id="asinFind" placeholder="Tìm theo Acc, ASIN hoặc SKU…" autocomplete="off"><a id="asinPasteBtn" class="ms-clear" title="Dán nhiều mã ASIN hoặc SKU cùng lúc">📋 Dán mã</a>'
-    + (nAdhoc ? `<a id="asinSaveCat" class="ms-clear" style="color:#1f7a3d;font-weight:600" title="Ghi ${nAdhoc} mã đang là ✍️ ngoài DM / SKU sửa tay vào 📋 Danh mục Tài sản — lần sau khỏi dán lại">💾 Lưu vào Danh mục (${nAdhoc})</a>` : '')
-    + '<a id="asinAll" class="ms-clear" title="Chọn mọi ASIN đang hiện (theo ô tìm và ô Account)">Chọn hết</a><a id="asinClear" class="ms-clear">Bỏ chọn hết</a></div>'
-    + '<div class="ms-paste" id="asinPasteBox"><textarea id="asinPasteTxt" placeholder="Dán mã ASIN hoặc SKU — mỗi dòng 1 mã, hoặc cách nhau bằng dấu phẩy / khoảng trắng.&#10;ASIN chưa có trong Danh mục / SKU khác: mỗi dòng  ASIN SKU  (VD: B0ABCD1234 SKU-001)"></textarea>'
-    + '<div class="act"><button type="button" class="btn-sm" id="asinPasteAdd">Chọn các mã này</button>'
-    + (nAdhoc ? `<button type="button" class="btn-sm" id="asinPasteSave" style="background:#1f7a3d;color:#fff" title="Ghi ${nAdhoc} mã ✍️ ngoài Danh mục / SKU sửa tay vào 📋 Danh mục Tài sản — lần sau khỏi dán lại">💾 Lưu ${nAdhoc} mã vào Danh mục</button>` : '')
-    + '<label class="chk" style="margin:0;font-size:12px"><input type="checkbox" id="asinPasteReplace"> Bỏ các ASIN đang chọn trước</label></div>'
-    + '<div class="msg" id="asinPasteMsg"></div></div>'
+  /* Thanh trên cùng gọn: chỉ ô tìm + "Bỏ chọn hết". Ô tìm KIÊM LUÔN ô nhập — gõ một mã ASIN
+     chưa có trong Danh mục thì hiện dòng "➕ Thêm ASIN …" ngay dưới, bấm (hoặc Enter) là thêm.
+     Mọi thứ của chế độ NHIỀU ASIN (📋 Dán nhiều mã, Chọn hết, ô dán) chỉ hiện khi tick
+     "Chọn nhiều ASIN" — mặc định tắt để không vô tình lên campaign dính ASIN của lượt trước. */
+  pop.innerHTML = '<div class="ms-search"><input type="text" id="asinFind" placeholder="Tìm theo Acc, ASIN hoặc SKU — hoặc gõ ASIN mới…" autocomplete="off"><a id="asinClear" class="ms-clear">Bỏ chọn hết</a></div>'
+    + '<div class="ms-mode"><label class="chk"><input type="checkbox" id="asinMulti" data-nopersist="1"'
+    + (asinMulti ? ' checked' : '') + ' title="Tắt: chọn 1 ASIN, bấm mã khác là bỏ mã đang chọn. Bật: chọn nhiều ASIN cho 1 campaign + mở ô dán nhiều mã."> Chọn nhiều ASIN</label>'
+    + (asinMulti
+      ? '<a id="asinPasteBtn" class="ms-clear" title="Dán nhiều mã ASIN hoặc SKU cùng lúc">📋 Dán nhiều mã</a>'
+        + '<a id="asinAll" class="ms-clear" title="Chọn mọi ASIN đang hiện (theo ô tìm và ô Account)">Chọn hết</a>'
+      : '<span class="hint">1 campaign = 1 ASIN · chọn mã khác là bỏ mã đang chọn</span>')
+    + '</div>'
+    + '<div class="ms-new" id="asinAddNew" style="display:none"></div>'
+    + (asinMulti
+      ? '<div class="ms-paste" id="asinPasteBox"><textarea id="asinPasteTxt" placeholder="Dán mã ASIN hoặc SKU — mỗi dòng 1 mã, hoặc cách nhau bằng dấu phẩy / khoảng trắng.&#10;ASIN chưa có trong Danh mục / SKU khác: mỗi dòng  ASIN SKU  (VD: B0ABCD1234 SKU-001)"></textarea>'
+        + '<div class="act"><button type="button" class="btn-sm" id="asinPasteAdd">Chọn các mã này</button>'
+        + '<label class="chk" style="margin:0;font-size:12px"><input type="checkbox" id="asinPasteReplace"> Bỏ các ASIN đang chọn trước</label></div>'
+        + '<div class="msg" id="asinPasteMsg"></div></div>'
+      : '')
     + catalog.map((c) => `<label class="ms-opt" data-acc="${esc(c.acc || '')}"${c.adhoc ? ' data-adhoc="1"' : ''} data-find="${esc(((c.acc || '') + ' ' + c.asin + ' ' + skuOf(c) + ' ' + c.type).toLowerCase())}">
     <input type="checkbox" value="${c.asin}"${chosen.has(c.asin) ? ' checked' : ''}>
     <span>${c.acc ? '<b style="color:#2455e6">' + esc(c.acc) + '</b> · ' : ''}<b>${c.asin}</b> · ${esc(skuOf(c)) || '(chưa có SKU)'}${adhoc.sku[c.asin] && !c.adhoc ? ' <span class="adh" title="SKU Danh mục: ' + esc(c.sku || '(trống)') + '">SKU sửa tay</span>' : ''} · ${c.type}</span>${c.adhoc ? `<span class="adh">✍️ ngoài DM</span><a class="rm" data-rm="${c.asin}" title="Bỏ ASIN ngoài danh mục này khỏi danh sách">×</a>` : ''}</label>`).join('')
@@ -1074,6 +1056,24 @@ function buildAsinPop() {
 
   // Lọc = ẨN dòng, KHÔNG dựng lại danh sách — dựng lại là mất trạng thái đã tick.
   // Lọc theo cả ô tìm lẫn ô Account; ASIN ĐÃ tick vẫn hiện dù khác acc (để thấy mà bỏ).
+  /* Ô tìm KIÊM ô nhập: gõ một mã ASIN chưa có trong Danh mục → hiện dòng "➕ Thêm ASIN …".
+     newAsinOf trả về mã viết hoa khi ô tìm đang chứa đúng MỘT mã ASIN hợp lệ và chưa có. */
+  const newAsinOf = (raw) => {
+    const code = String(raw || '').trim().toUpperCase();
+    if (!ASIN_RE.test(code) || catalog.some((c) => c.asin === code)) return '';
+    return code;
+  };
+  const addTypedAsin = () => {
+    const code = newAsinOf($('asinFind').value);
+    if (!code) return;
+    addAdhocAsin(code);
+    buildAsinPop();
+    setAsinPicked(code, true);     // thêm xong chọn luôn (chọn-một thì đẩy mã cũ ra)
+    $('asinFind').value = '';
+    $('asinFind').oninput(); $('asinFind').focus();
+    $('prodMsg').innerHTML = `✍️ Đã thêm <b>${esc(code)}</b> (ngoài Danh mục) cho lượt này — nhớ điền ô <b>SKU</b>`;
+  };
+
   const find = $('asinFind');
   find.oninput = () => {
     const q = find.value.trim().toLowerCase(), acc = accFilter();
@@ -1085,20 +1085,27 @@ function buildAsinPop() {
       el.style.display = hit ? '' : 'none';
       if (hit) hien++;
     });
-    $('asinNone').style.display = hien ? 'none' : 'block';
+    const code = newAsinOf(find.value), box = $('asinAddNew');
+    box.style.display = code ? 'flex' : 'none';
+    if (code) box.innerHTML = `<span>➕ Thêm ASIN <b>${esc(code)}</b> (chưa có trong Danh mục) — <b>Enter</b></span>`;
+    // Còn dòng "➕ Thêm" thì danh sách rỗng là chuyện bình thường, không kêu "không có ASIN nào khớp"
+    $('asinNone').style.display = (hien || code) ? 'none' : 'block';
   };
-  find.onkeydown = (e) => { if (e.key === 'Escape') { e.stopPropagation(); find.value = ''; find.oninput(); } };
+  find.onkeydown = (e) => {
+    if (e.key === 'Escape') { e.stopPropagation(); find.value = ''; find.oninput(); }
+    if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); addTypedAsin(); }
+  };
+  $('asinAddNew').onclick = (e) => { e.stopPropagation(); addTypedAsin(); };
 
   const syncAll = () => { $('asin').dispatchEvent(new Event('change')); };
-  if ($('asinSaveCat')) $('asinSaveCat').onclick = (e) => { e.preventDefault(); e.stopPropagation(); saveAdhocToCatalog(); };
-  if ($('asinPasteSave')) $('asinPasteSave').onclick = (e) => { e.stopPropagation(); saveAdhocToCatalog(); };
-  $('asinPasteBtn').onclick = () => {
+  $('asinMulti').onchange = (e) => { e.stopPropagation(); setAsinMulti(e.target.checked); };
+  if ($('asinPasteBtn')) $('asinPasteBtn').onclick = () => {
     const box = $('asinPasteBox');
     box.classList.toggle('open');
     if (box.classList.contains('open')) $('asinPasteTxt').focus();
   };
-  $('asinPasteTxt').onkeydown = (e) => { if (e.key === 'Escape') { e.stopPropagation(); $('asinPasteBox').classList.remove('open'); } };
-  $('asinPasteAdd').onclick = (e) => {
+  if ($('asinPasteTxt')) $('asinPasteTxt').onkeydown = (e) => { if (e.key === 'Escape') { e.stopPropagation(); $('asinPasteBox').classList.remove('open'); } };
+  if ($('asinPasteAdd')) $('asinPasteAdd').onclick = (e) => {
     /* stopPropagation BẮT BUỘC: handler này dựng lại pop bằng innerHTML, nên khi sự kiện click
        nổi lên tới document thì e.target đã bị gỡ khỏi DOM → target.closest('#asinMs') = null →
        listener "bấm ra ngoài thì đóng" tưởng là bấm ngoài và ĐÓNG SẬP cả ô ASIN. Người dùng dán
@@ -1122,7 +1129,7 @@ function buildAsinPop() {
   });
   /* Chọn hết = chọn mọi ASIN ĐANG HIỆN (đã lọc theo ô tìm + ô Account), không phải cả Danh mục.
      ASIN chưa có SKU bỏ qua — Product Ad bắt buộc có SKU. */
-  $('asinAll').onclick = () => {
+  if ($('asinAll')) $('asinAll').onclick = () => {
     const vis = [...pop.querySelectorAll('.ms-opt')].filter((el) => el.style.display !== 'none').map((el) => el.querySelector('input').value);
     const skip = [];
     for (const a of vis) {
@@ -1145,11 +1152,16 @@ function buildAsinPop() {
 
   pop.querySelectorAll('.ms-opt input[type=checkbox]').forEach((cb) => {
     cb.onchange = () => {
-      const o = [...$('asin').options].find((x) => x.value === cb.value);
-      if (o) o.selected = cb.checked;
-      $('asin').dispatchEvent(new Event('change')); // chạy đúng luồng cũ: SKU + portfolio + ghi chú
+      // setAsinPicked lo luôn chế độ chọn-một (bỏ mã đang chọn) rồi bắn 'change' như luồng cũ
+      setAsinPicked(cb.value, cb.checked);
+      // chọn-một: các ô tick khác vừa bị bỏ chọn ở <select>, đồng bộ lại hiển thị
+      if (!asinMulti) pop.querySelectorAll('.ms-opt input[type=checkbox]').forEach((x) => {
+        x.checked = [...$('asin').options].some((o) => o.value === x.value && o.selected);
+      });
     };
   });
+  // "Bỏ các ASIN đang chọn trước" của ô dán: chọn-một thì luôn bật và không cho tắt
+  if ($('asinPasteReplace') && !asinMulti) { $('asinPasteReplace').checked = true; $('asinPasteReplace').disabled = true; }
   asinSummary();
 }
 $('asinBtn').onclick = (e) => {
@@ -1183,7 +1195,9 @@ async function loadCatalogPick() {
     if (!ps.length) {
       // Bỏ chọn hết: phải cập nhật CẢ nhãn nút, không thoát sớm (trước đây nút còn ghi "2 ASIN")
       $('sku').value = '';
-      $('prodMsg').textContent = 'Chọn nhiều = 1 campaign quảng cáo nhiều sản phẩm (mỗi ASIN 1 dòng Product Ad)';
+      $('prodMsg').innerHTML = asinMulti
+        ? 'Chọn nhiều = 1 campaign quảng cáo nhiều sản phẩm (mỗi ASIN 1 dòng Product Ad)'
+        : 'Đang ở chế độ <b>chọn 1 ASIN</b> · tick <b>Chọn nhiều ASIN</b> trong ô nếu muốn 1 campaign nhiều sản phẩm';
       asinSummary();
       return;
     }
@@ -1319,6 +1333,8 @@ enhancePfSel();
   // restoreForm khôi phục ASIN đã chọn nhưng KHÔNG bắn sự kiện change → ô SKU còn giá trị cũ
   // trong localStorage. Bắn tay một lần để SKU/portfolio khớp đúng ASIN đang chọn.
   if ($('asin') && $('asin').selectedOptions.length) $('asin').dispatchEvent(new Event('change'));
+  // Form khôi phục đang giữ nhiều ASIN thì bật sẵn chọn-nhiều — không âm thầm vứt mã của lượt trước
+  if ($('asin') && $('asin').selectedOptions.length > 1) asinMulti = true;
   buildAsinPop(); // tick lại checkbox cho khớp ASIN vừa khôi phục
   try {
     const { saved } = await (await fetch('/api/launch/settings')).json();
