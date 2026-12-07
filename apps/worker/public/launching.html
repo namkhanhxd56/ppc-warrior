@@ -38,15 +38,20 @@
   .ms-btn:focus { outline:2px solid #c7d5ff; border-color:var(--b); }
   .ms-btn::after { content:"▾"; position:absolute; right:10px; top:50%; transform:translateY(-50%); color:#8a94a8; pointer-events:none; }
   .ms-btn.empty { color:#9aa4b5; }
+  /* Bảng xổ rộng hơn ô (ô chỉ 268px, không đủ cho thanh nút + ô dán). max-width chặn tràn ra
+     ngoài màn hình khi cửa sổ hẹp; max-height nới cho ô dán đang mở đỡ phải cuộn. */
   .ms-pop { display:none; position:absolute; z-index:40; left:0; right:0; top:calc(100% + 3px); background:#fff;
-    border:1px solid #ccd3e0; border-radius:8px; box-shadow:0 6px 18px rgba(16,24,40,.14); max-height:260px; overflow:auto; padding:4px; }
+    border:1px solid #ccd3e0; border-radius:8px; box-shadow:0 6px 18px rgba(16,24,40,.14); max-height:340px;
+    max-width:calc(100vw - 24px); overflow:auto; padding:4px; }
   .ms.open .ms-pop { display:block; }
   .ms-opt { display:flex; align-items:center; gap:8px; padding:6px 8px; border-radius:6px; font-size:12.5px; cursor:pointer; }
   .ms-opt:hover { background:#f2f5fb; }
   .ms-opt input { width:auto; margin:0; }
   .ms-empty { padding:10px; font-size:12px; color:var(--mut); }
   /* Ô tìm kiếm dính trên đầu bảng xổ — danh mục vài trăm ASIN thì cuộn tay không xuể */
-  .ms-search { position:sticky; top:-4px; z-index:2; background:#fff; padding:4px 4px 6px; border-bottom:1px solid #eef1f6; margin:-4px -4px 4px; display:flex; align-items:center; gap:8px; }
+  /* flex-wrap: ô ASIN chỉ rộng ~268px, 4 link trên một hàng là link cuối (💾 Lưu vào Danh mục)
+     bị đẩy ra ngoài khung — người dùng không thấy nút đâu. */
+  .ms-search { position:sticky; top:-4px; z-index:2; background:#fff; padding:4px 4px 6px; border-bottom:1px solid #eef1f6; margin:-4px -4px 4px; display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
   .ms-search input { flex:1; min-width:0; padding:6px 9px; font-size:12.5px; border:1px solid #ccd3e0; border-radius:6px; }
   .ms-clear { flex:0 0 auto; color:var(--b); cursor:pointer; text-decoration:none; font-size:11.5px; font-weight:600; white-space:nowrap; padding:4px 2px; }
   .ms-clear:hover { text-decoration:underline; }
@@ -735,7 +740,7 @@ if (BULK) {
 }
 
 /* ===== Cảnh báo server chạy code cũ ===== */
-const UI_VERSION = '0.55.0';
+const UI_VERSION = '0.55.1';
 /* ===== THANH TIẾN ĐỘ QUÉT RANKING (dùng chung mọi trang) =====
    Lượt quét sống ở HÀNG ĐỢI trên server, không phải ở tab nào. Trước đây chuyển sang trang
    này là mất dấu — tệ hơn, bản cũ còn làm CHẾT luôn lượt quét vì vòng lặp điều phối nằm ở
@@ -937,10 +942,20 @@ async function saveAdhocToCatalog() {
     + (rows.length > 12 ? `\n  … và ${rows.length - 12} mã nữa` : '')
     + (noSku.length ? `\n\n⚠️ ${noSku.length} mã CHƯA CÓ SKU — vẫn lưu được, nhưng phải điền SKU mới xuất bulk.` : '');
   if (!confirm(msg)) return;
-  const link = $('asinSaveCat');
-  if (link) { link.textContent = '⏳ Đang lưu…'; link.onclick = null; }
+  // Ô dán đang mở thì giữ nguyên trạng thái của nó qua lượt dựng lại pop, và báo kết quả NGAY
+  // TRONG ô dán: $('prodMsg') nằm dưới ô ASIN đang xổ nên người dùng không nhìn thấy.
+  const box = $('asinPasteBox');
+  const keep = box && box.classList.contains('open') ? { txt: $('asinPasteTxt').value, rep: $('asinPasteReplace').checked } : null;
+  for (const id of ['asinSaveCat', 'asinPasteSave']) if ($(id)) { $(id).textContent = '⏳ Đang lưu…'; $(id).onclick = null; }
+  const report = (html) => {
+    if (keep && $('asinPasteMsg')) $('asinPasteMsg').innerHTML = html;
+    $('prodMsg').innerHTML = html;
+  };
   try {
-    const r = await (await fetch('/api/catalog/upsert-products', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ rows }) })).json();
+    const res = await fetch('/api/catalog/upsert-products', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ rows }) });
+    // Server bản cũ chưa có endpoint này → trả HTML 404, .json() ném lỗi khó hiểu. Nói thẳng ra.
+    if (res.status === 404) throw new Error('Server đang chạy bản cũ (chưa có /api/catalog/upsert-products) — khởi động lại server');
+    const r = await res.json();
     if (!r.ok) throw new Error(r.message || 'Lưu thất bại');
     // Lưu xong thì các mã này là mã CHÍNH THỨC: bỏ cờ ngoài DM + SKU sửa tay, cập nhật ngay
     // vào `catalog` đang cầm (không tải lại cả danh mục — tải lại là mất ASIN đang chọn).
@@ -951,11 +966,13 @@ async function saveAdhocToCatalog() {
     }
     saveAdhoc();
     buildAsinPop();
+    if (keep) { $('asinPasteBox').classList.add('open'); $('asinPasteTxt').value = keep.txt; $('asinPasteReplace').checked = keep.rep; }
     if ($('asinFind')) $('asinFind').oninput();
-    $('prodMsg').innerHTML = `✅ Đã lưu <b>${r.saved.length}</b> mã vào 📋 Danh mục Tài sản: ${r.saved.map(esc).join(', ')}`;
+    report(`✅ Đã lưu <b>${r.saved.length}</b> mã vào 📋 Danh mục Tài sản: ${r.saved.map(esc).join(', ')}`);
   } catch (e) {
-    alert('⚠️ Lưu vào Danh mục thất bại: ' + e.message);
     buildAsinPop();
+    if (keep) { $('asinPasteBox').classList.add('open'); $('asinPasteTxt').value = keep.txt; $('asinPasteReplace').checked = keep.rep; }
+    report('<b style="color:#e04545">⚠️ Lưu vào Danh mục thất bại: ' + esc(e.message) + '</b>');
   }
 }
 
@@ -1045,7 +1062,9 @@ function buildAsinPop() {
     + (nAdhoc ? `<a id="asinSaveCat" class="ms-clear" style="color:#1f7a3d;font-weight:600" title="Ghi ${nAdhoc} mã đang là ✍️ ngoài DM / SKU sửa tay vào 📋 Danh mục Tài sản — lần sau khỏi dán lại">💾 Lưu vào Danh mục (${nAdhoc})</a>` : '')
     + '<a id="asinAll" class="ms-clear" title="Chọn mọi ASIN đang hiện (theo ô tìm và ô Account)">Chọn hết</a><a id="asinClear" class="ms-clear">Bỏ chọn hết</a></div>'
     + '<div class="ms-paste" id="asinPasteBox"><textarea id="asinPasteTxt" placeholder="Dán mã ASIN hoặc SKU — mỗi dòng 1 mã, hoặc cách nhau bằng dấu phẩy / khoảng trắng.&#10;ASIN chưa có trong Danh mục / SKU khác: mỗi dòng  ASIN SKU  (VD: B0ABCD1234 SKU-001)"></textarea>'
-    + '<div class="act"><button type="button" class="btn-sm" id="asinPasteAdd">Chọn các mã này</button><label class="chk" style="margin:0;font-size:12px"><input type="checkbox" id="asinPasteReplace"> Bỏ các ASIN đang chọn trước</label></div>'
+    + '<div class="act"><button type="button" class="btn-sm" id="asinPasteAdd">Chọn các mã này</button>'
+    + (nAdhoc ? `<button type="button" class="btn-sm" id="asinPasteSave" style="background:#1f7a3d;color:#fff" title="Ghi ${nAdhoc} mã ✍️ ngoài Danh mục / SKU sửa tay vào 📋 Danh mục Tài sản — lần sau khỏi dán lại">💾 Lưu ${nAdhoc} mã vào Danh mục</button>` : '')
+    + '<label class="chk" style="margin:0;font-size:12px"><input type="checkbox" id="asinPasteReplace"> Bỏ các ASIN đang chọn trước</label></div>'
     + '<div class="msg" id="asinPasteMsg"></div></div>'
     + catalog.map((c) => `<label class="ms-opt" data-acc="${esc(c.acc || '')}"${c.adhoc ? ' data-adhoc="1"' : ''} data-find="${esc(((c.acc || '') + ' ' + c.asin + ' ' + skuOf(c) + ' ' + c.type).toLowerCase())}">
     <input type="checkbox" value="${c.asin}"${chosen.has(c.asin) ? ' checked' : ''}>
@@ -1072,13 +1091,19 @@ function buildAsinPop() {
 
   const syncAll = () => { $('asin').dispatchEvent(new Event('change')); };
   if ($('asinSaveCat')) $('asinSaveCat').onclick = (e) => { e.preventDefault(); e.stopPropagation(); saveAdhocToCatalog(); };
+  if ($('asinPasteSave')) $('asinPasteSave').onclick = (e) => { e.stopPropagation(); saveAdhocToCatalog(); };
   $('asinPasteBtn').onclick = () => {
     const box = $('asinPasteBox');
     box.classList.toggle('open');
     if (box.classList.contains('open')) $('asinPasteTxt').focus();
   };
   $('asinPasteTxt').onkeydown = (e) => { if (e.key === 'Escape') { e.stopPropagation(); $('asinPasteBox').classList.remove('open'); } };
-  $('asinPasteAdd').onclick = () => {
+  $('asinPasteAdd').onclick = (e) => {
+    /* stopPropagation BẮT BUỘC: handler này dựng lại pop bằng innerHTML, nên khi sự kiện click
+       nổi lên tới document thì e.target đã bị gỡ khỏi DOM → target.closest('#asinMs') = null →
+       listener "bấm ra ngoài thì đóng" tưởng là bấm ngoài và ĐÓNG SẬP cả ô ASIN. Người dùng dán
+       mã, bấm nút, thấy ô đóng lại không báo gì — tưởng là dán không ăn. */
+    e.stopPropagation();
     const txt = $('asinPasteTxt').value, rep = $('asinPasteReplace').checked;
     const r = pickByCodes(txt, rep);
     // Có ASIN mới (ngoài DM) hoặc SKU vừa đổi → dựng lại danh sách, mở lại ô dán như cũ
