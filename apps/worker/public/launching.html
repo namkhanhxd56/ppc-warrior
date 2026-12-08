@@ -549,6 +549,9 @@
     <p class="sub" style="margin-top:8px">Cấu trúc theo file mẫu SB Video: KHÔNG có ad group — keyword/targeting gắn thẳng campaign, creative video nằm trên dòng campaign · sheet riêng "Sponsored Brands Campaigns" trong cùng file xuất.</p>
 
     <div class="hint" style="margin-bottom:8px">Brand Entity ID + Video Media ID điền ở <b>mục 1</b> (hàng tuỳ chọn) — bắt buộc phải có khi tạo SB Video.</div>
+    <!-- 1 campaign SB Video = 1 video = 1 ASIN creative. Chọn nhiều ASIN thì chỉ ASIN ĐẦU lên
+         creative; nói ra chứ không để người dùng tưởng cả mấy mã đều được quảng cáo. -->
+    <div class="hint" id="sbMultiMsg" style="margin-bottom:8px;display:none;color:#b45309;background:#fef3c7;border-radius:6px;padding:6px 9px"></div>
 
     <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(285px,1fr));gap:12px">
       <div class="mt-box off" id="boxSbKw">
@@ -745,7 +748,7 @@ if (BULK) {
 }
 
 /* ===== Cảnh báo server chạy code cũ ===== */
-const UI_VERSION = '0.56.1';
+const UI_VERSION = '0.56.2';
 /* ===== THANH TIẾN ĐỘ QUÉT RANKING (dùng chung mọi trang) =====
    Lượt quét sống ở HÀNG ĐỢI trên server, không phải ở tab nào. Trước đây chuyển sang trang
    này là mất dấu — tệ hơn, bản cũ còn làm CHẾT luôn lượt quét vì vòng lặp điều phối nằm ở
@@ -1233,6 +1236,7 @@ async function loadCatalogPick() {
     if (out.length) $('prodMsg').textContent += ` · ✍️ ${out.length} ASIN ngoài Danh mục (chưa có Acc — tự kiểm đúng tài khoản)`;
     if (noSku.length) $('prodMsg').insertAdjacentHTML('beforeend', ` · <b style="color:#e04545">${noSku.length} ASIN chưa có SKU — điền vào ô SKU</b>`);
     if (accs.length > 1) $('prodMsg').innerHTML = `<b style="color:#e04545">⚠️ Đang chọn ASIN của ${accs.length} acc (${accs.map(esc).join(', ')}) — 1 file bulk chỉ được 1 acc, sẽ không xuất được.</b>`;
+    sbMultiWarn();
     asinSummary();
   };
 }
@@ -3625,6 +3629,20 @@ function previewNames() {
 }
 /* Ngày tạo lùi về quá khứ → báo đỏ ngay dưới ô (không CHẶN: thỉnh thoảng vẫn cần ngày cũ,
    vd dựng lại file bulk của hôm trước). Ô mở ra luôn là hôm nay nên mặc định không bao giờ đỏ. */
+/* SB Video: mỗi campaign chỉ gắn 1 video nên creative chỉ mang 1 ASIN. Chọn nhiều ASIN mà
+   bật SB thì các mã sau KHÔNG được quảng cáo — báo ra ngay ở mục 3.2 thay vì bỏ im lặng. */
+function sbMultiWarn() {
+  const el = $('sbMultiMsg'); if (!el) return;
+  const ps = pickedProducts();
+  const on = $('onSB') && $('onSB').checked && (($('onSbKw') && $('onSbKw').checked) || ($('onSbPt') && $('onSbPt').checked));
+  const show = on && ps.length > 1;
+  el.style.display = show ? '' : 'none';
+  if (show) el.innerHTML = `⚠️ Đang chọn <b>${ps.length} ASIN</b> nhưng SB Video chỉ quảng cáo <b>1 ASIN</b> (1 campaign = 1 video).`
+    + ` Creative sẽ dùng <b>${esc(ps[0].asin)}</b>; ${ps.length - 1} mã còn lại (${ps.slice(1).map((x) => esc(x.asin)).join(', ')}) KHÔNG lên SB.`
+    + ` SP và SD thì vẫn chạy đủ cả ${ps.length} mã.`;
+}
+for (const id of ['onSB', 'onSbKw', 'onSbPt']) if ($(id)) $(id).addEventListener('change', sbMultiWarn);
+
 function startDateWarn() {
   const el = $('startDateMsg'); if (!el) return;
   const today = new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10);
