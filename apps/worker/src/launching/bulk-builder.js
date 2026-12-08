@@ -302,7 +302,11 @@ export function planCampaigns(input) {
   const derived = (cfg, base) => cfg.mode === "value" ? r2(cfg.value) : r2(base * cfg.ratio);
 
   // Mỗi plan mang asin/sku RIÊNG — cho phép gom campaign của NHIỀU ASIN vào 1 danh sách/1 file bulk
-  const productLevel = { asin, sku: info.sku };
+  /* products: SD/SB không có tầng adGroups nên không nhận được productAds như SP — phải mang
+     thẳng danh sách sản phẩm theo plan, nếu không buildSdRows chỉ biết info.sku (khi chọn
+     nhiều ASIN thì đó là CHUỖI GỘP "SKU-A · SKU-B" của ô SKU, nhét vào 1 dòng Product Ad là
+     Amazon không nhận mã nào cả). */
+  const productLevel = { asin, sku: info.sku, products: productAds };
 
   // Cấu trúc phân tầng: mỗi plan có adGroups[] — 1 campaign tạo được NHIỀU ad group,
   // mỗi ad group có targets (kw/pt/auto), negatives (Negative Keyword cấp ad group),
@@ -872,14 +876,28 @@ export function buildSdRows(plans, input) {
     });
     return g;
   };
-  const productAdRow = (p, agName) => {
-    const a = row();
-    Object.assign(a, {
-      Product: "Sponsored Display", Entity: "Product Ad", Operation: "Create",
-      "Campaign ID": p.name, "Ad Group ID": agName, "Ad ID": agName,
-      State: "enabled", SKU: p.sku || info.sku
+  /* MỖI SẢN PHẨM 1 DÒNG Product Ad (giống SP), không gộp. Chọn nhiều ASIN thì p.sku là chuỗi
+     gộp của ô SKU ("SKU-A · SKU-B") — dồn vào một dòng là Amazon không khớp được SKU nào.
+     Ad ID phải khác nhau trong cùng ad group; một sản phẩm thì giữ nguyên Ad ID = tên ad group
+     để file xuất ra không khác gì bản cũ. */
+  const productsOf = (p) => {
+    const list = (Array.isArray(p.products) ? p.products : [])
+      .map((x) => ({ sku: cleanText(x && x.sku), asin: cleanText(x && x.asin).toUpperCase() }))
+      .filter((x) => x.sku || x.asin);
+    return list.length ? list : [{ sku: p.sku || info.sku, asin: p.asin || "" }];
+  };
+  const productAdRows = (p, agName) => {
+    const list = productsOf(p);
+    return list.map((x) => {
+      const a = row();
+      Object.assign(a, {
+        Product: "Sponsored Display", Entity: "Product Ad", Operation: "Create",
+        "Campaign ID": p.name, "Ad Group ID": agName,
+        "Ad ID": list.length > 1 ? `${agName} - ${x.sku || x.asin}` : agName,
+        State: "enabled", SKU: x.sku || p.sku || info.sku
+      });
+      return a;
     });
-    return a;
   };
   const targetingRow = (p, agName, bid, expression) => {
     const t = row();
@@ -906,14 +924,14 @@ export function buildSdRows(plans, input) {
         const agName = `${p.name} - ${l.days}days viewer`; // khớp file mẫu "7days viewer"
         const agBid = parseBid(l.bid);
         rows.push(adGroupRow(p, agName, agBid));
-        rows.push(productAdRow(p, agName));
+        rows.push(...productAdRows(p, agName));
         rows.push(targetingRow(p, agName, agBid, `views=(exact-product lookback=${l.days})`));
       }
     } else {
       // SD_PT / SD_PT_GROUP
       rows.push(campaignRow(p));
       rows.push(adGroupRow(p, p.name, parseBid(p.sdAdGroupBid) ?? d.sdAdGroupBid));
-      rows.push(productAdRow(p, p.name));
+      rows.push(...productAdRows(p, p.name));
       const targets = Array.isArray(p.targetAsins) && p.targetAsins.length ? p.targetAsins : [p.targetAsin];
       const exprType = p.expanded ? "asin-expanded" : "asin";
       for (const ta of targets) {
