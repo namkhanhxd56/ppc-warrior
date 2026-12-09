@@ -563,19 +563,31 @@ export function planCampaigns(input) {
     });
   }
 
-  // SD Remarketing: 1 campaign / ASIN của mình — 4 ad group theo lookback (bỏ lookback có bid trống)
+  /* SD Remarketing: MỖI ASIN 1 CAMPAIGN RIÊNG — 4 ad group theo lookback (bỏ lookback bid trống),
+     mỗi ad group đúng 1 dòng Product Ad = SKU của chính ASIN đó, Ad ID = Ad Group ID.
+     Tên campaign mang CHÍNH mã ASIN: "FBA - {ASIN} - SD - Remarketing - {StartDate} - {NameID} - {Note}",
+     không phải "ASINs - <portfolio>" như các loại gom nhiều sản phẩm. Dựng theo đúng file bulk
+     SD Remarketing đang chạy thật. Khác SP/SD PT vì audience là "người đã XEM SẢN PHẨM NÀY"
+     (views=exact-product): gom nhiều ASIN vào 1 campaign là trộn tệp người xem của mấy sản phẩm
+     khác nhau. Chọn 1 ASIN thì ra y như cũ. */
   if (sdRem.on) {
     const lookbacks = (sdRem.lookbacks || d.sdLookbacks)
       .map((l) => ({ days: Number(l.days), bid: parseBid(l.bid) }))
       .filter((l) => l.days > 0 && l.bid != null);
     if (lookbacks.length) {
-      push({
-        type: "SD_REMARKETING",
-        name: renderName(naming.sdRem, { ...ctx(pf("sdRem") || pf("global")), StartDate: exactDate, Note: sdRem.note || "" }),
-        lookbacks, bid: lookbacks[0].bid, budget: Number(sdRem.budget) || d.sdBudgetRem,
-        portfolioId: pf("sdRem") || pf("global"), startDateBulk: exactDate, note: sdRem.note || "",
-        ...sdShared, ...productLevel
-      });
+      for (const prod of prods) {
+        // context theo TỪNG sản phẩm: {ASIN}/{SKU}/{Type} là của chính nó
+        const remCtx = { ...baseCtx, ASIN: prod.asin, SKU: prod.sku || info.sku, Type: prod.type };
+        push({
+          type: "SD_REMARKETING",
+          name: renderName(naming.sdRem, { ...remCtx, StartDate: exactDate, Note: sdRem.note || "" }),
+          lookbacks, bid: lookbacks[0].bid, budget: Number(sdRem.budget) || d.sdBudgetRem,
+          portfolioId: pf("sdRem") || pf("global"), startDateBulk: exactDate, note: sdRem.note || "",
+          ...sdShared, ...productLevel,
+          // đè productLevel: campaign này chỉ quảng cáo đúng sản phẩm của nó
+          asin: prod.asin, sku: prod.sku, products: [prod]
+        });
+      }
     }
   }
 
