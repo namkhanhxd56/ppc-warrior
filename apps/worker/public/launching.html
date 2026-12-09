@@ -748,7 +748,7 @@ if (BULK) {
 }
 
 /* ===== Cảnh báo server chạy code cũ ===== */
-const UI_VERSION = '0.56.2';
+const UI_VERSION = '0.56.3';
 /* ===== THANH TIẾN ĐỘ QUÉT RANKING (dùng chung mọi trang) =====
    Lượt quét sống ở HÀNG ĐỢI trên server, không phải ở tab nào. Trước đây chuyển sang trang
    này là mất dấu — tệ hơn, bản cũ còn làm CHẾT luôn lượt quét vì vòng lặp điều phối nằm ở
@@ -2044,7 +2044,16 @@ function renderSdCard(p, nameCount) {
 
   if (!open) return `<div class="camp-card${p.skip ? ' skipped' : ''}${dupCls}" id="card_${p.uid}">${head}</div>`;
 
-  const paLine = `<div class="pa-line"><span class="ag-lab" style="background:#e7f3ec;color:#1d7a4f">PRODUCT AD</span> SKU ${esc(p.sku || '')} × ${esc(p.asin || '')}</div>`;
+  /* Dòng PRODUCT AD phải nói đúng số dòng SẼ XUẤT RA. Trước đây in thẳng p.sku — chọn nhiều
+     ASIN thì p.sku là chuỗi gộp "SKU-A · SKU-B · …" nên preview trông như MỘT dòng ôm hết mọi
+     SKU, trong khi file xuất ra là mỗi SKU một dòng Product Ad. Chỉ sửa cách HIỂN THỊ, file
+     xuất ra không đổi. */
+  const paProds = (Array.isArray(p.products) && p.products.length ? p.products : [{ sku: p.sku, asin: p.asin }])
+    .filter((x) => x && (x.sku || x.asin));
+  const paLine = `<div class="pa-line"><span class="ag-lab" style="background:#e7f3ec;color:#1d7a4f">PRODUCT AD</span> `
+    + (paProds.length > 1 ? `<b>${paProds.length} dòng</b> · ` : 'SKU ')
+    + paProds.map((x) => `${esc(x.sku || '(chưa có SKU)')}${x.asin ? ' × ' + esc(x.asin) : ''}`).join(' &nbsp;·&nbsp; ')
+    + '</div>';
   let body;
   if (rem) {
     // 1 campaign - nhiều ad group theo lookback: mỗi lookback 1 khối AG, bid riêng, bỏ/khôi phục riêng
